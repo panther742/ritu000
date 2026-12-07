@@ -1005,7 +1005,8 @@ def main():
             if os.path.exists(bin_file):
                 arrays[name] = np.fromfile(bin_file, dtype="<f4").reshape(510, 1, 256)
         if arrays:
-            np.savez_compressed(voices_path, **arrays)
+            with open(voices_path, "wb") as vf:
+                np.savez_compressed(vf, **arrays)
 
     so = ort.SessionOptions()
     so.intra_op_num_threads = 4
