@@ -4,8 +4,8 @@ import {
   generateSovereignToolConfirmation,
   BrainMessageHistoryItem,
   BrainMemoryFact,
-} from '../src/brain/RituSovereignBrain';
-import { rituVoiceEngine } from '../src/brain/SovereignVoiceEngine';
+} from './brain/RituSovereignBrain';
+import { rituVoiceEngine } from './brain/SovereignVoiceEngine';
 
 export const config = {
   maxDuration: 60,
@@ -57,11 +57,15 @@ export default async function handler(req: IncomingMessage & { body?: any; query
   }
 
   const parsedUrl = new URL(req.url || '/api/health', 'http://localhost');
-  const pathname = parsedUrl.pathname;
+  let pathname = parsedUrl.pathname;
+  const routeParam = parsedUrl.searchParams.get('route');
+  if ((pathname === '/api/index' || pathname === '/api') && routeParam) {
+    pathname = `/api/${routeParam.replace(/^\/+/, '')}`;
+  }
 
   try {
     // 1. Health check
-    if (pathname === '/api/health') {
+    if (pathname === '/api/health' || pathname === '/api/index') {
       return sendJson(res, 200, {
         status: 'ok',
         assistant: 'Ritu Sovereign AI',

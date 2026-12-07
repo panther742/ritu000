@@ -11,9 +11,15 @@
  * ZERO emoji/markdown reading, and crystal-clear word pronunciation everywhere!
  */
 
+import { fileURLToPath } from 'url';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+
+const __CurrentDir =
+  typeof __dirname !== 'undefined'
+    ? __dirname
+    : path.dirname(fileURLToPath(import.meta.url));
 import { spawn, ChildProcessWithoutNullStreams } from 'child_process';
 import readline from 'readline';
 import {
@@ -99,8 +105,8 @@ function encodeWavFromFloat32(samples: Float32Array, sampleRate = 24000): Buffer
 function resolveModelDirectory(): string {
   const candidates = [
     path.join(process.cwd(), 'models', 'kokoro'),
-    path.join(__dirname, '..', '..', 'models', 'kokoro'),
-    path.join(__dirname, '..', 'models', 'kokoro'),
+    path.join(__CurrentDir, '..', '..', 'models', 'kokoro'),
+    path.join(__CurrentDir, '..', 'models', 'kokoro'),
   ];
   for (const dir of candidates) {
     if (

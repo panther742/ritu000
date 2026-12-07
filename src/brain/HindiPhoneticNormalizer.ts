@@ -10,9 +10,28 @@
  * - Math & symbol word expansion (`+` -> `प्लस`, `=` -> `बराबर`, `%` -> `परसेंट`)
  */
 
-import hinglishDictJson from './hinglishPhoneticDict.json';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 
-const HINGLISH_DICT: Record<string, string> = hinglishDictJson as Record<string, string>;
+const HINGLISH_DICT: Record<string, string> = (() => {
+  try {
+    const dir =
+      typeof __dirname !== 'undefined'
+        ? __dirname
+        : path.dirname(fileURLToPath(import.meta.url));
+    const candidates = [
+      path.join(dir, 'hinglishPhoneticDict.json'),
+      path.join(process.cwd(), 'src', 'brain', 'hinglishPhoneticDict.json'),
+    ];
+    for (const p of candidates) {
+      if (fs.existsSync(p)) {
+        return JSON.parse(fs.readFileSync(p, 'utf-8'));
+      }
+    }
+  } catch {}
+  return {};
+})();
 
 const CORE_HINDI_MARKERS = new Set([
   'main', 'mein', 'maine', 'hoon', 'hu', 'hai', 'hain', 'kya', 'kaise', 'kaisi',
