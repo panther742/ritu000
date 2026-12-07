@@ -162,11 +162,12 @@ export default function App() {
         if (!liveSessionRef.current) return;
         setErrorMessage(null);
         try {
-          await liveSessionRef.current.connect(voice);
-          if (commandAfterWakeWord) {
+          const hasImmediateCmd = Boolean(commandAfterWakeWord && commandAfterWakeWord.trim());
+          await liveSessionRef.current.connect(voice, !hasImmediateCmd);
+          if (hasImmediateCmd && commandAfterWakeWord) {
             setTimeout(() => {
               liveSessionRef.current?.sendTextMessage(commandAfterWakeWord, true);
-            }, 300);
+            }, 250);
           }
         } catch (e) {
           console.warn('[Ritu] Wake-word connect error:', e);
@@ -214,13 +215,13 @@ export default function App() {
     await liveSessionRef.current.sendTextMessage(cmdText, true);
   };
 
-  // Chat Drawer send (ChatGPT-style streaming text)
+  // Chat Drawer send (ChatGPT-style streaming text + Ritu's Personal Assistant Voice!)
   const handleSendDrawerMessage = async (
     text: string,
     attachedDoc?: { fileName: string; fileType: string; sizeBytes: number; content: string } | null
   ) => {
     if (!liveSessionRef.current) return;
-    await liveSessionRef.current.sendTextMessage(text, false, attachedDoc || null);
+    await liveSessionRef.current.sendTextMessage(text, true, attachedDoc || null);
   };
 
   const handleSelectThread = (id: string) => {

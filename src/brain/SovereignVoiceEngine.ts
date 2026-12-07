@@ -242,6 +242,7 @@ class SovereignVoiceEngine {
 
   private async prewarmCommonGreetings(): Promise<void> {
     const warmPhrases = [
+      'Haan ji! Main Ritu hoon, aapki personal assistant. Boliye kya kaam hai?',
       'Hii! Boliye na, aaj kya baat karni hai?',
       'Hey! Main sun rahi hoon, batao kya help karoon aaj?',
       'Namaste! Kaisa ja raha hai aapka din? Bolo kya kaam hai!',

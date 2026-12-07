@@ -33,6 +33,7 @@ import {
   synthesizeChatGPTStyleResponse,
   pickFreshVariant,
 } from './DynamicComposer';
+import { resolveRituSelfIdentity } from './SelfIdentityEngine';
 
 export interface BrainMessageHistoryItem {
   role?: 'user' | 'assistant' | 'model';
@@ -768,6 +769,22 @@ export function runRituSovereignBrain(req: BrainRequest): BrainResponse {
   const learnedMemory = extractUserFact(rawMessage);
   if (learnedMemory) {
     reasoningSteps.push(`Memory Graph updated: [${learnedMemory.key} = ${learnedMemory.value}]`);
+  }
+
+  // Step 0.8: Ritu Self-Identity & Personal AI Assistant Engine (BEFORE tool router so "kya tum phone aur pc control kar sakti ho" or "apne bare me batao" NEVER misfires!)
+  const selfIdentity = resolveRituSelfIdentity(rawMessage, userName);
+  if (selfIdentity && selfIdentity.handled) {
+    reasoningSteps.push(`Self-Identity & Personal AI Assistant Engine matched (${selfIdentity.intent})`);
+    return {
+      reply: selfIdentity.reply,
+      spokenSummary: selfIdentity.spokenSummary,
+      reasoningSteps,
+      requiresAction: false,
+      learnedMemory,
+      suggestedFollowUps: selfIdentity.suggestions,
+      detectedIntent: selfIdentity.intent,
+      confidence: 0.99,
+    };
   }
 
   // Step 1: Check Action / Tool Intent (if tools enabled)

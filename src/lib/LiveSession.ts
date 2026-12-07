@@ -211,11 +211,20 @@ export class LiveSession {
       };
 
       this.speechRecognition.onend = () => {
-        // Keep recognition alive while session is connected
-        if (this.state === 'listening' || this.state === 'user_speaking') {
-          try {
-            this.speechRecognition.start();
-          } catch (_) {}
+        // Keep recognition alive continuously while session is active (Jarvis/Siri hands-free loop)
+        if (
+          this.httpVoiceSessionActive ||
+          (this.ws && this.ws.readyState === WebSocket.OPEN) ||
+          this.state === 'listening' ||
+          this.state === 'user_speaking'
+        ) {
+          setTimeout(() => {
+            if (this.state === 'listening' || this.state === 'user_speaking') {
+              try {
+                this.speechRecognition.start();
+              } catch (_) {}
+            }
+          }, 150);
         }
       };
 
@@ -253,9 +262,9 @@ export class LiveSession {
   }
 
   /**
-   * Connect to Ritu's persistent voice session
+   * Connect to Ritu's persistent Jarvis/Siri-style Voice Assistant session
    */
-  public async connect(voice?: VoiceName): Promise<void> {
+  public async connect(voice?: VoiceName, greetOnConnect: boolean = true): Promise<void> {
     if (this.state === 'connecting' || this.state === 'listening' || this.state === 'speaking' || this.state === 'user_speaking' || this.state === 'thinking') {
       return;
     }
@@ -264,8 +273,23 @@ export class LiveSession {
     this.errorMessage = null;
     if (this.onErrorChange) this.onErrorChange(null);
 
+    // Pre-unlock WebAudio output right inside the user tap gesture so Ritu's voice plays immediately on Mobile & Desktop!
+    try {
+      await this.player.init();
+    } catch {}
+
     this.updateState('connecting');
     this.updateConversationState('THINKING');
+
+    // On Vercel Serverless (*.vercel.app), skip WebSocket timeout and enter instant Jarvis/Siri Voice Assistant Mode!
+    const isServerlessHost =
+      typeof window !== 'undefined' &&
+      (window.location.hostname.endsWith('.vercel.app') || window.location.protocol === 'file:');
+
+    if (isServerlessHost) {
+      await this.activateHttpVoiceSession(greetOnConnect);
+      return;
+    }
 
     try {
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -360,13 +384,13 @@ export class LiveSession {
       this.ws.onerror = () => {
         console.log('[Ritu LiveSession] Switching seamlessly to Serverless HTTP + Kokoro-82M Neural Voice Session');
         if (!this.httpVoiceSessionActive) {
-          this.activateHttpVoiceSession();
+          this.activateHttpVoiceSession(greetOnConnect);
         }
       };
 
       this.ws.onclose = () => {
         if (this.state === 'connecting' && !this.httpVoiceSessionActive) {
-          this.activateHttpVoiceSession();
+          this.activateHttpVoiceSession(greetOnConnect);
           return;
         }
         console.log('[Ritu LiveSession] WebSocket closed');
@@ -376,7 +400,7 @@ export class LiveSession {
       };
     } catch (err: any) {
       console.warn('[Ritu LiveSession] Falling back to Serverless HTTP Voice Session:', err?.message || err);
-      await this.activateHttpVoiceSession();
+      await this.activateHttpVoiceSession(greetOnConnect);
     }
   }
 
@@ -384,7 +408,7 @@ export class LiveSession {
    * Serverless Cloud Voice Mode (for Vercel Production):
    * Keeps the live Voice Orb active with mic visualizer + STT + `/api/command` + `/api/tts` Kokoro-82M neural voice!
    */
-  private async activateHttpVoiceSession(): Promise<void> {
+  private async activateHttpVoiceSession(greetOnConnect: boolean = true): Promise<void> {
     this.httpVoiceSessionActive = true;
     if (this.ws) {
       this.ws.onopen = null;
@@ -411,6 +435,20 @@ export class LiveSession {
     this.updateState('listening');
     this.updateConversationState('LISTENING');
     this.startVisualizerLoop();
+
+    // Jarvis/Siri instant voice wake-up greeting so user immediately knows Ritu is awake & listening!
+    if (greetOnConnect) {
+      const wakeLine = 'Haan ji! Main Ritu hoon, aapki personal assistant. Boliye kya kaam hai?';
+      await this.streamCompletedRituMessage(wakeLine);
+      this.addTranscript('ritu', wakeLine);
+      this.speakTextResponse(wakeLine, () => {
+        if (this.httpVoiceSessionActive) {
+          this.updateState('listening');
+          this.updateConversationState('LISTENING');
+          this.startUserSTT();
+        }
+      });
+    }
   }
 
   /**
@@ -618,9 +656,10 @@ export class LiveSession {
         this.speakTextResponse(
           spokenSummary,
           () => {
-            if (wasConnected) {
+            if (wasConnected || this.httpVoiceSessionActive) {
               this.updateState('listening');
               this.updateConversationState('LISTENING');
+              this.startUserSTT();
             } else {
               if (this.animFrameId !== null) {
                 cancelAnimationFrame(this.animFrameId);
