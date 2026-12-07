@@ -4000,14 +4000,18 @@ async function readJsonBody(req) {
     req.on("error", () => resolve({}));
   });
 }
-function sendJson(res, status, payload) {
-  const body = JSON.stringify(payload);
+function sendJson(res, status, payload, acceptHtml = false) {
   res.statusCode = status;
-  res.setHeader("Content-Type", "application/json; charset=utf-8");
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Origin, X-Requested-With, Content-Type, Accept, Authorization");
-  res.end(body);
+  if (acceptHtml) {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.end(`<pre>${JSON.stringify(payload, null, 2)}</pre>`);
+    return;
+  }
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  res.end(JSON.stringify(payload));
 }
 async function handler(req, res) {
   if (req.method === "OPTIONS") {
@@ -4025,14 +4029,35 @@ async function handler(req, res) {
   }
   try {
     if (pathname === "/api/health" || pathname === "/api/index") {
-      return sendJson(res, 200, {
-        status: "ok",
-        assistant: "Ritu Sovereign AI",
-        brainEngine: "Ritu Sovereign Neural-Symbolic Brain v4.0 (100% Own Brain \u2014 Zero External API)",
-        voiceEngine: "Kokoro-82M Natural Hindi/English Girl Voice (hf_alpha)",
-        externalApiRequired: false,
-        hasApiKey: true
-      });
+      const wantsHtml = String(req.headers.accept || "").includes("text/html");
+      const verifyVoice = parsedUrl.searchParams.get("verifyVoice") === "1";
+      let voiceCheck = void 0;
+      if (verifyVoice) {
+        const t0 = Date.now();
+        const wavBuf = await rituVoiceEngine.synthesizeWavBuffer(
+          "Namaste! Main Ritu hoon, meri aawaz bilkul natural aur clear hai!",
+          "RituCute15"
+        );
+        voiceCheck = {
+          synthesizedWavBytes: wavBuf.length,
+          durationSec: Number(((wavBuf.length - 44) / 48e3).toFixed(2)),
+          latencyMs: Date.now() - t0
+        };
+      }
+      return sendJson(
+        res,
+        200,
+        {
+          status: "ok",
+          assistant: "Ritu Sovereign AI",
+          brainEngine: "Ritu Sovereign Neural-Symbolic Brain v4.0 (100% Own Brain \u2014 Zero External API)",
+          voiceEngine: "Kokoro-82M Natural Hindi/English Girl Voice (hf_alpha)",
+          externalApiRequired: false,
+          hasApiKey: true,
+          ...voiceCheck ? { voiceCheck } : {}
+        },
+        wantsHtml
+      );
     }
     if (pathname === "/api/brain/chat" && req.method === "POST") {
       const body = await readJsonBody(req);
@@ -4167,10 +4192,16 @@ async function handler(req, res) {
     return sendJson(res, 404, { error: `Unknown API endpoint: ${pathname}` });
   } catch (err) {
     console.error("[Ritu Vercel API Error]", err?.message || err);
-    return sendJson(res, 500, {
-      success: false,
-      error: err?.message || "Internal Sovereign AI server error"
-    });
+    const wantsHtml = String(req.headers.accept || "").includes("text/html");
+    return sendJson(
+      res,
+      500,
+      {
+        success: false,
+        error: err?.message || "Internal Sovereign AI server error"
+      },
+      wantsHtml
+    );
   }
 }
 export {
