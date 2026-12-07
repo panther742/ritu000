@@ -7,6 +7,8 @@ interface RituHeaderProps {
   currentVoice: VoiceName;
   onOpenVoiceModal: () => void;
   onOpenInfoModal: () => void;
+  onToggleChatDrawer?: () => void;
+  isChatDrawerOpen?: boolean;
 }
 
 export const RituHeader: React.FC<RituHeaderProps> = ({
@@ -14,6 +16,8 @@ export const RituHeader: React.FC<RituHeaderProps> = ({
   currentVoice,
   onOpenVoiceModal,
   onOpenInfoModal,
+  onToggleChatDrawer,
+  isChatDrawerOpen,
 }) => {
   const getStatusText = () => {
     switch (state) {
@@ -36,7 +40,7 @@ export const RituHeader: React.FC<RituHeaderProps> = ({
 
   return (
     <header className="w-full px-6 md:px-12 py-5 flex items-center justify-between z-20">
-      {/* Top Left Brand */}
+      {/* Top Left Brand (Original AI Studio Minimal Design) */}
       <div className="flex items-center gap-3">
         <div className="w-8 h-8 rounded-full border border-white/20 flex items-center justify-center">
           <div className="w-2.5 h-2.5 bg-[#FF4E00] rounded-full shadow-[0_0_8px_#FF4E00]" />
@@ -47,13 +51,27 @@ export const RituHeader: React.FC<RituHeaderProps> = ({
       </div>
 
       {/* Center/Right Status & Controls */}
-      <div className="flex items-center gap-3 md:gap-6">
+      <div className="flex items-center gap-3 md:gap-5">
         <div className="px-4 py-1.5 rounded-full border border-white/10 bg-white/5 backdrop-blur-md flex items-center gap-2">
           <span className="w-1.5 h-1.5 rounded-full bg-[#FF4E00] animate-pulse" />
           <span className="text-[10px] font-bold tracking-widest text-[#FF4E00] uppercase">
             {getStatusText()}
           </span>
         </div>
+
+        {onToggleChatDrawer && (
+          <button
+            onClick={onToggleChatDrawer}
+            className={`w-9 h-9 rounded-full border backdrop-blur-md flex items-center justify-center transition-all cursor-pointer ${
+              isChatDrawerOpen
+                ? 'border-[#FF4E00]/60 bg-[#FF4E00]/20 text-[#FF4E00]'
+                : 'border-white/10 bg-white/5 hover:bg-white/10 text-white/60 hover:text-white'
+            }`}
+            title="Open Chat Drawer"
+          >
+            <MessageSquare className="w-4 h-4" />
+          </button>
+        )}
 
         <button
           onClick={onOpenVoiceModal}
@@ -62,7 +80,9 @@ export const RituHeader: React.FC<RituHeaderProps> = ({
         >
           <Volume2 className="w-3.5 h-3.5 text-[#FF4E00]" />
           <span className="hidden sm:inline text-white/60">Voice:</span>
-          <span className="font-semibold text-white">{currentVoice}</span>
+          <span className="font-semibold text-white">
+            {currentVoice === 'RituCute15' ? 'Ritu Cute (15yo)' : currentVoice}
+          </span>
         </button>
 
         <button
@@ -76,4 +96,3 @@ export const RituHeader: React.FC<RituHeaderProps> = ({
     </header>
   );
 };
-

@@ -1,15 +1,29 @@
 /**
- * ToolManager defines tools for Gemini Live API function declarations
- * and executes tool calls via DesktopBridge (or browser actions).
+ * ToolManager defines tools for Ritu Sovereign OS (Zero External API)
+ * and executes tool calls across PC (DesktopBridge), Mobile (MobileBridge), and Browser OS.
  * Strictly guarantees authentic execution results without simulated successes.
  */
 
-import { FunctionDeclaration, Type } from '@google/genai';
 import { ReminderItem, ToolCallAction, WeatherCardData } from '../types';
 import { DesktopBridge } from './DesktopBridge';
+import { MobileBridge } from './MobileBridge';
 import { MemoryManager } from './MemoryManager';
 
-export const TOOL_DECLARATIONS: FunctionDeclaration[] = [
+const Type = {
+  OBJECT: 'OBJECT',
+  STRING: 'STRING',
+  NUMBER: 'NUMBER',
+  BOOLEAN: 'BOOLEAN',
+  ARRAY: 'ARRAY',
+} as const;
+
+export interface SovereignFunctionDeclaration {
+  name: string;
+  description: string;
+  parameters?: Record<string, any>;
+}
+
+export const TOOL_DECLARATIONS: SovereignFunctionDeclaration[] = [
   {
     name: 'openApplication',
     description: 'Launches a Windows desktop application (e.g. Photoshop, Chrome, VS Code, Notepad, Calculator, File Explorer, Spotify, Discord, Telegram, WhatsApp). Only succeeds if desktop bridge is connected and application executable exists.',
@@ -1352,6 +1366,49 @@ export class ToolManager {
             message: `Reminder created: "${task}" for ${time}`,
           };
           actionLog.displaySummary = `Reminder: "${task}" (${time})`;
+          break;
+        }
+
+        // Mobile & Universal Hardware Tools (Android / iOS / Cross-Device Mesh)
+        case 'makePhoneCall':
+        case 'sendSMS':
+        case 'sendWhatsApp':
+        case 'openMapsNavigation':
+        case 'openMobileApp':
+        case 'vibrateDevice':
+        case 'toggleFlashlight':
+        case 'toggleWakeLock':
+        case 'shareContent':
+        case 'copyToClipboard':
+        case 'getDeviceStatus':
+        case 'toggleFullscreen':
+        case 'getCurrentLocation': {
+          const mobileBridge = MobileBridge.getInstance();
+          const mobRes = await mobileBridge.executeMobileAction(name, args || {});
+          result = {
+            success: mobRes.success,
+            action: name,
+            data: mobRes.data,
+            message: mobRes.message,
+            error: mobRes.error,
+          };
+          actionLog.displaySummary = mobRes.message;
+          break;
+        }
+
+        // OS Built-in Window / App Launcher
+        case 'openOSWindow': {
+          const appId = (args.appId as string) || 'code_studio';
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('ritu:open-os-app', { detail: { appId } }));
+          }
+          result = {
+            success: true,
+            action: 'openOSWindow',
+            appId,
+            message: `Opened Ritu OS App: ${appId}`,
+          };
+          actionLog.displaySummary = `Opened Ritu OS App: ${appId}`;
           break;
         }
 

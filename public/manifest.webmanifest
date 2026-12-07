@@ -1,0 +1,10 @@
+{
+  "name": "Ritu Sovereign OS",
+  "short_name": "Ritu OS",
+  "description": "100% Own Brain AI OS — PC & Mobile Universal Controller (Zero External API)",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#050505",
+  "theme_color": "#FF4E00",
+  "orientation": "any"
+}

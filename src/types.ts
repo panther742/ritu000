@@ -12,7 +12,7 @@ export type RituState =
   | 'speaking'
   | 'error';
 
-export type VoiceName = 'Aoede' | 'Kore' | 'Zephyr' | 'Puck' | 'Charon' | 'Fenrir';
+export type VoiceName = 'RituCute15' | 'Aoede' | 'Kore' | 'Zephyr' | 'Puck' | 'Charon' | 'Fenrir';
 
 export interface VoiceOption {
   id: VoiceName;
@@ -61,6 +61,15 @@ export interface ConversationMessage {
   isStreaming?: boolean;
   status?: 'speaking' | 'completed' | 'interrupted';
   toolActionSummary?: string;
+  reasoningSteps?: string[];
+  suggestedFollowUps?: string[];
+}
+
+export interface ChatSessionThread {
+  id: string;
+  title: string;
+  updatedAt: number;
+  messages: ConversationMessage[];
 }
 
 export interface ReminderItem {
@@ -142,6 +151,40 @@ export interface BridgeLogEntry {
   message?: string;
   error?: string;
   durationMs?: number;
+}
+
+export type RituViewMode = 'chat' | 'os_desktop' | 'device_hub' | 'voice';
+
+export type OSWindowAppId =
+  | 'ai_chat'
+  | 'code_studio'
+  | 'terminal'
+  | 'file_manager'
+  | 'notes'
+  | 'calculator'
+  | 'media_hub'
+  | 'device_controller'
+  | 'system_monitor';
+
+export interface OSWindowInstance {
+  id: OSWindowAppId;
+  title: string;
+  isOpen: boolean;
+  isMinimized: boolean;
+  isMaximized: boolean;
+  zIndex: number;
+}
+
+export interface ConnectedDeviceNode {
+  id: string;
+  name: string;
+  deviceType: 'pc' | 'mobile' | 'browser';
+  platform: string;
+  connectedAt: number;
+  lastSeen: number;
+  batteryLevel?: number;
+  isCharging?: boolean;
+  online: boolean;
 }
 
 export interface BridgeDiagnostics {

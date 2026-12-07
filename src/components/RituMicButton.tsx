@@ -65,19 +65,19 @@ export const RituMicButton: React.FC<RituMicButtonProps> = ({ state, onToggleSes
   const getSubText = () => {
     switch (state) {
       case 'listening':
-        return 'Streaming 16kHz PCM Audio';
+        return 'Sovereign Voice Engine Active';
       case 'user_speaking':
         return 'Speech Detected';
       case 'thinking':
-        return 'Generating Response';
+        return 'Own Brain Reasoning...';
       case 'speaking':
-        return 'Playing 24kHz HD Audio';
+        return 'Speaking Response Aloud';
       case 'connecting':
-        return 'Initializing Gemini Live API';
+        return 'Initializing Sovereign Brain';
       case 'error':
         return 'Tap to retry connection';
       default:
-        return 'Tap button to start live voice session';
+        return 'Tap button to start live voice session (Zero API)';
     }
   };
 

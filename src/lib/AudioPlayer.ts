@@ -35,20 +35,19 @@ export class AudioPlayer {
       if (!AudioCtxClass) return;
 
       try {
-        this.audioCtx = new AudioCtxClass({ sampleRate: 24000 });
-      } catch (e) {
-        try {
-          this.audioCtx = new AudioCtxClass();
-        } catch (err) {
-          console.warn('[AudioPlayer] AudioContext creation failed:', err);
-          return;
-        }
+        // Use hardware native sample rate (48kHz/44.1kHz) so Web Audio uses high-order sinc interpolation!
+        this.audioCtx = new AudioCtxClass({ latencyHint: 'interactive' });
+      } catch (err) {
+        console.warn('[AudioPlayer] AudioContext creation failed:', err);
+        return;
       }
 
       try {
         this.analyserNode = this.audioCtx.createAnalyser();
         this.analyserNode.fftSize = 64;
-        this.analyserNode.smoothingTimeConstant = 0.8;
+        this.analyserNode.smoothingTimeConstant = 0.82;
+
+        // Pure direct studio path: zero artificial shelf/lowpass muffling so every consonant & word stays crystal clear
         this.analyserNode.connect(this.audioCtx.destination);
       } catch (err) {
         console.warn('[AudioPlayer] AnalyserNode setup error:', err);

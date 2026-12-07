@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "buildCommand": "npm run build:web",
+  "outputDirectory": "dist",
+  "functions": {
+    "api/index.ts": {
+      "maxDuration": 60,
+      "memory": 3008,
+      "includeFiles": "{models/kokoro/**,node_modules/onnxruntime-web/dist/*.wasm,node_modules/onnxruntime-web/dist/*.mjs,node_modules/@echogarden/espeak-ng-emscripten/**}"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "/api/index"
+    }
+  ]
+}

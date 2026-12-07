@@ -1,4 +1,5 @@
 node_modules/
+.venv/
 build/
 dist/
 coverage/
@@ -6,3 +7,8 @@ coverage/
 *.log
 .env*
 !.env.example
+models/kokoro/model_quantized.onnx
+models/kokoro/voices.bin
+models/kokoro/hf_alpha.bin
+scripts/__pycache__/
+

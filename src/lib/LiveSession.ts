@@ -1,12 +1,17 @@
 /**
- * LiveSession manages client-side WebSocket communication with Ritu's backend proxy,
+ * LiveSession manages client-side communication with Ritu's Sovereign Brain,
  * orchestrating mic audio capture (AudioStreamer), audio output playback (AudioPlayer),
- * and function tool execution (ToolManager).
+ * Web Speech STT/TTS, and function tool execution (ToolManager) with zero external API dependencies.
  */
 
 import { AudioPlayer } from './AudioPlayer';
 import { AudioStreamer } from './AudioStreamer';
+import { MemoryManager } from './MemoryManager';
 import { ToolManager } from './ToolManager';
+import {
+  runRituSovereignBrain,
+  generateSovereignToolConfirmation,
+} from '../brain/RituSovereignBrain';
 import {
   AudioLevels,
   ConversationMessage,
@@ -27,7 +32,8 @@ export class LiveSession {
 
   private state: RituState = 'disconnected';
   private conversationState: ConversationState = 'DISCONNECTED';
-  private selectedVoice: VoiceName = 'Aoede';
+  private selectedVoice: VoiceName = 'RituCute15';
+  private activeHtmlAudio: HTMLAudioElement | null = null;
   private activeToolAction: ToolCallAction | null = null;
   private reminders: ReminderItem[] = [];
   private latestWeather: WeatherCardData | null = null;
@@ -38,6 +44,7 @@ export class LiveSession {
   private speechRecognition: any = null;
   private errorMessage: string | null = null;
   private isMicAvailable: boolean = true;
+  private httpVoiceSessionActive: boolean = false;
 
   // Callbacks for React state synchronization
   private onStateChange?: (state: RituState) => void;
@@ -103,6 +110,7 @@ export class LiveSession {
       onBargeIn: () => {
         console.log('[Ritu LiveSession] User barge-in interruption detected');
         this.player.stopAll();
+        this.stopSpeaking();
         this.streamer.setSpeakingMode(false);
         this.markRituInterrupted();
         this.updateState('user_speaking');
@@ -122,14 +130,13 @@ export class LiveSession {
           if (this.state !== 'disconnected' && this.state !== 'error') {
             this.updateState('speaking');
             this.updateConversationState('RITU_SPEAKING');
-            this.ensureActiveRituMessage();
           }
         }
       },
       onPlaybackComplete: () => {
         this.streamer.setSpeakingMode(false);
         this.finalizeRituTurn();
-        if (this.state !== 'disconnected' && this.state !== 'error') {
+        if ((this.ws && this.ws.readyState === WebSocket.OPEN) || this.httpVoiceSessionActive) {
           this.updateState('listening');
           this.updateConversationState('RESPONSE_COMPLETE');
           setTimeout(() => {
@@ -137,6 +144,9 @@ export class LiveSession {
               this.updateConversationState('LISTENING');
             }
           }, 600);
+        } else {
+          this.updateState('disconnected');
+          this.updateConversationState('DISCONNECTED');
         }
       },
     });
@@ -180,12 +190,32 @@ export class LiveSession {
       this.speechRecognition.lang = 'en-IN';
 
       this.speechRecognition.onresult = (event: any) => {
-        let transcript = '';
+        let interimTranscript = '';
+        let finalTranscript = '';
         for (let i = event.resultIndex; i < event.results.length; ++i) {
-          transcript += event.results[i][0].transcript;
+          const piece = event.results[i][0].transcript;
+          if (event.results[i].isFinal) {
+            finalTranscript += piece;
+          } else {
+            interimTranscript += piece;
+          }
         }
-        if (transcript.trim()) {
-          this.currentPendingUserText = transcript.trim();
+        if (interimTranscript.trim()) {
+          this.currentPendingUserText = interimTranscript.trim();
+        }
+        if (finalTranscript.trim()) {
+          const spokenText = finalTranscript.trim();
+          this.currentPendingUserText = '';
+          this.sendTextMessage(spokenText, true);
+        }
+      };
+
+      this.speechRecognition.onend = () => {
+        // Keep recognition alive while session is connected
+        if (this.state === 'listening' || this.state === 'user_speaking') {
+          try {
+            this.speechRecognition.start();
+          } catch (_) {}
         }
       };
 
@@ -282,12 +312,33 @@ export class LiveSession {
               this.addUserMessage(msg.text);
             }
             this.addTranscript(msg.speaker || 'ritu', msg.text);
+          } else if (msg.type === 'sovereign_response' && msg.text) {
+            await this.streamCompletedRituMessage(
+              msg.text,
+              undefined,
+              msg.reasoningSteps,
+              msg.suggestedFollowUps
+            );
+            this.addTranscript('ritu', msg.text);
+            // If server streams 24kHz PCM `audio` chunks over WebSocket, AudioPlayer plays them directly!
+            if (!msg.serverStreamsAudio) {
+              this.speakTextResponse(
+                msg.spokenText || msg.text,
+                () => {
+                  if (this.state !== 'disconnected' && this.state !== 'error') {
+                    this.updateState('listening');
+                    this.updateConversationState('LISTENING');
+                  }
+                }
+              );
+            }
           } else if (msg.type === 'turn_complete') {
             // Model finished generating turn
             this.player.notifyTurnComplete();
           } else if (msg.type === 'interrupted') {
             console.log('[Ritu LiveSession] Model acknowledged interruption');
             this.player.stopAll();
+            this.stopSpeaking();
             this.streamer.setSpeakingMode(false);
             this.markRituInterrupted();
             this.updateState('listening');
@@ -306,24 +357,60 @@ export class LiveSession {
         }
       };
 
-      this.ws.onerror = (err) => {
-        console.error('[Ritu LiveSession] WebSocket error:', err);
-        this.setError('Connection failed. Please verify API Key in Settings > Secrets.');
-        this.disconnect(true);
+      this.ws.onerror = () => {
+        console.log('[Ritu LiveSession] Switching seamlessly to Serverless HTTP + Kokoro-82M Neural Voice Session');
+        if (!this.httpVoiceSessionActive) {
+          this.activateHttpVoiceSession();
+        }
       };
 
       this.ws.onclose = () => {
+        if (this.state === 'connecting' && !this.httpVoiceSessionActive) {
+          this.activateHttpVoiceSession();
+          return;
+        }
         console.log('[Ritu LiveSession] WebSocket closed');
-        if (this.state !== 'disconnected' && this.state !== 'error') {
+        if (!this.httpVoiceSessionActive && this.state !== 'disconnected' && this.state !== 'error') {
           this.disconnect();
         }
       };
     } catch (err: any) {
-      console.error('[Ritu LiveSession] Connection setup error:', err);
-      this.setError(err?.message || 'Failed to initialize session');
-      this.updateState('error');
-      this.updateConversationState('DISCONNECTED');
+      console.warn('[Ritu LiveSession] Falling back to Serverless HTTP Voice Session:', err?.message || err);
+      await this.activateHttpVoiceSession();
     }
+  }
+
+  /**
+   * Serverless Cloud Voice Mode (for Vercel Production):
+   * Keeps the live Voice Orb active with mic visualizer + STT + `/api/command` + `/api/tts` Kokoro-82M neural voice!
+   */
+  private async activateHttpVoiceSession(): Promise<void> {
+    this.httpVoiceSessionActive = true;
+    if (this.ws) {
+      this.ws.onopen = null;
+      this.ws.onmessage = null;
+      this.ws.onerror = null;
+      this.ws.onclose = null;
+      try {
+        this.ws.close();
+      } catch {}
+      this.ws = null;
+    }
+
+    try {
+      await this.startAudioStream();
+      this.isMicAvailable = true;
+      if (this.onMicStatusChange) this.onMicStatusChange(true);
+      this.startUserSTT();
+    } catch (micErr: any) {
+      console.warn('[Ritu LiveSession] Mic unavailable in cloud session, text + neural voice output active:', micErr?.message || micErr);
+      this.isMicAvailable = false;
+      if (this.onMicStatusChange) this.onMicStatusChange(false);
+    }
+
+    this.updateState('listening');
+    this.updateConversationState('LISTENING');
+    this.startVisualizerLoop();
   }
 
   /**
@@ -335,9 +422,11 @@ export class LiveSession {
       this.animFrameId = null;
     }
 
+    this.httpVoiceSessionActive = false;
     this.stopUserSTT();
     this.streamer.stop();
     this.player.stopAll();
+    this.stopSpeaking();
 
     if (this.ws) {
       this.ws.onopen = null;
@@ -401,86 +490,159 @@ export class LiveSession {
     return await this.toolManager.executeTool(name, args, callId);
   }
 
+  public setConversationHistory(messages: ConversationMessage[]): void {
+    this.conversationHistory = [...messages];
+    this.currentRituMessageId = null;
+    this.notifyConversationChange();
+  }
+
   /**
-   * Executes a typed text command through Ritu's unified AI processing pipeline
-   * Shares exact same intent detection, ToolManager, DesktopBridge, and feminine response logic.
+   * Executes a typed or spoken message through Ritu's Sovereign Brain (Zero External API)
+   * Shares exact same intent detection, MemoryManager, ToolManager, DesktopBridge, and feminine response logic.
    */
-  public async sendTextMessage(text: string): Promise<void> {
+  public async sendTextMessage(
+    text: string,
+    shouldSpeak: boolean = false,
+    attachedDocument?: { fileName: string; fileType: string; sizeBytes: number; content: string } | null
+  ): Promise<void> {
     const cleanText = text.trim();
     if (!cleanText) return;
 
-    const wasListening = this.state === 'listening';
+    const wasConnected =
+      this.state === 'listening' ||
+      this.state === 'user_speaking' ||
+      this.state === 'speaking' ||
+      this.state === 'thinking';
 
-    // 1. Add user command to transcript and history
-    this.addUserMessage(cleanText);
-    this.addTranscript('user', cleanText);
+    const displayUserText = attachedDocument
+      ? `📎 [${attachedDocument.fileName}]\n${cleanText}`
+      : cleanText;
+
+    // 1. Add user message to transcript and history
+    this.addUserMessage(displayUserText);
+    this.addTranscript('user', displayUserText);
     this.updateState('thinking');
     this.updateConversationState('THINKING');
 
     try {
-      // 2. Call unified server command API
-      const res = await fetch('/api/command', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          text: cleanText,
-          history: this.conversationHistory.slice(-8),
-        }),
-      });
+      const memManager = MemoryManager.getInstance();
+      const allMemories = await memManager.recall();
+      const memoryPayload = allMemories.map((m) => ({
+        key: m.key,
+        value: m.value,
+        category: m.category,
+      }));
 
-      const data = await res.json();
-      let rituReply = '';
-      let toolActionSummary: string | undefined = undefined;
-
-      if (data.requiresAction && data.toolCall) {
-        // 3. Execution progress indicated
-        const toolCall = data.toolCall;
-        const callId = toolCall.id || ('call_' + Date.now());
-        
-        // Execute tool directly through shared ToolManager -> DesktopBridge
-        const toolResult = await this.toolManager.executeTool(toolCall.name, toolCall.args || {}, callId);
-        toolActionSummary = this.activeToolAction?.displaySummary;
-
-        // 4. Send tool result back for authentic feminine response
-        const respondRes = await fetch('/api/command/respond', {
+      let data: any = null;
+      try {
+        // 2. Call Sovereign Brain server API
+        const res = await fetch('/api/command', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             text: cleanText,
-            toolCall,
-            toolResult,
-            candidateContent: data.candidateContent,
+            history: this.conversationHistory.slice(-10),
+            memories: memoryPayload,
+            attachedDocument: attachedDocument || null,
           }),
         });
-
-        const respondData = await respondRes.json();
-        rituReply = respondData.reply;
-      } else {
-        rituReply = data.reply || 'Haan, samajh gayi!';
+        if (res.ok) {
+          data = await res.json();
+        }
+      } catch {
+        // Offline / pure client fallback: run the exact same Sovereign Brain directly in browser!
+        data = runRituSovereignBrain({
+          message: cleanText,
+          history: this.conversationHistory.slice(-10),
+          memories: memoryPayload,
+          attachedDocument: attachedDocument || null,
+          enableTools: true,
+        });
       }
 
-      // 5. Add Ritu's response to transcript and conversation history
-      this.addCompletedRituMessage(rituReply, toolActionSummary);
+      if (data?.learnedMemory?.key && data?.learnedMemory?.value) {
+        await memManager.remember({
+          key: data.learnedMemory.key,
+          value: data.learnedMemory.value,
+          category: data.learnedMemory.category || 'user_fact',
+        });
+      }
+
+      let rituReply = '';
+      let spokenSummary = '';
+      let toolActionSummary: string | undefined = undefined;
+      const reasoningSteps: string[] | undefined = data?.reasoningSteps;
+      const suggestedFollowUps: string[] | undefined = data?.suggestedFollowUps;
+
+      if (data?.requiresAction && data?.toolCall) {
+        const toolCall = data.toolCall;
+        const callId = toolCall.id || 'call_' + Date.now();
+
+        const toolResult = await this.toolManager.executeTool(toolCall.name, toolCall.args || {}, callId);
+        toolActionSummary = this.activeToolAction?.displaySummary;
+
+        try {
+          const respondRes = await fetch('/api/command/respond', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              text: cleanText,
+              toolCall,
+              toolResult,
+            }),
+          });
+          const respondData = await respondRes.json();
+          rituReply = respondData.reply;
+          spokenSummary = respondData.spokenSummary || rituReply;
+        } catch {
+          rituReply = generateSovereignToolConfirmation(toolCall, toolResult);
+          spokenSummary = rituReply;
+        }
+      } else {
+        rituReply = data?.reply || 'Haan, samajh gayi!';
+        spokenSummary = data?.spokenSummary || rituReply;
+      }
+
+      // 5. Stream Ritu's response smoothly like ChatGPT
+      await this.streamCompletedRituMessage(
+        rituReply,
+        toolActionSummary,
+        reasoningSteps,
+        suggestedFollowUps
+      );
       this.addTranscript('ritu', rituReply);
 
-      // 6. Vocalize Ritu's response aloud
-      this.speakTextResponse(rituReply, () => {
-        if (wasListening) {
-          this.updateState('listening');
-          this.updateConversationState('LISTENING');
-        } else {
-          this.updateState('disconnected');
-          this.updateConversationState('DISCONNECTED');
-        }
-      });
-
+      // 6. Vocalize Ritu's response aloud if in Live Voice session or explicitly requested
+      if (shouldSpeak || wasConnected) {
+        this.startVisualizerLoop();
+        this.speakTextResponse(
+          spokenSummary,
+          () => {
+            if (wasConnected) {
+              this.updateState('listening');
+              this.updateConversationState('LISTENING');
+            } else {
+              if (this.animFrameId !== null) {
+                cancelAnimationFrame(this.animFrameId);
+                this.animFrameId = null;
+              }
+              this.updateState('disconnected');
+              this.updateConversationState('DISCONNECTED');
+            }
+          },
+          data?.audioUrl
+        );
+      } else {
+        this.updateState('disconnected');
+        this.updateConversationState('DISCONNECTED');
+      }
     } catch (err: any) {
-      console.error('[Ritu LiveSession Text Command Error]', err);
-      const errorMsg = 'Maaf kijiye, command execute karne mein error aaya.';
+      console.error('[Ritu Sovereign Session Error]', err);
+      const errorMsg = 'Maaf kijiye, thoda issue aaya. Aap dobara puchiye, main turant solve kar deti hoon!';
       this.addCompletedRituMessage(errorMsg);
       this.addTranscript('ritu', errorMsg);
 
-      if (wasListening) {
+      if (wasConnected) {
         this.updateState('listening');
         this.updateConversationState('LISTENING');
       } else {
@@ -491,9 +653,65 @@ export class LiveSession {
   }
 
   /**
+   * Smooth ChatGPT-style token streaming effect for rich readability
+   */
+  private async streamCompletedRituMessage(
+    fullText: string,
+    toolActionSummary?: string,
+    reasoningSteps?: string[],
+    suggestedFollowUps?: string[]
+  ): Promise<void> {
+    this.finalizeRituTurn();
+
+    const msgId = 'msg_ritu_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4);
+    const initialMsg: ConversationMessage = {
+      id: msgId,
+      sender: 'ritu',
+      text: '',
+      timestamp: Date.now(),
+      isStreaming: true,
+      status: 'speaking',
+      toolActionSummary: toolActionSummary || this.activeToolAction?.displaySummary,
+      reasoningSteps,
+      suggestedFollowUps,
+    };
+
+    this.currentRituMessageId = msgId;
+    this.conversationHistory = [...this.conversationHistory, initialMsg];
+    this.notifyConversationChange();
+
+    const tokens = fullText.split(/(\s+)/);
+    const stepSize = Math.max(2, Math.ceil(tokens.length / 35));
+    let built = '';
+
+    for (let i = 0; i < tokens.length; i += stepSize) {
+      built += tokens.slice(i, i + stepSize).join('');
+      const currentBuilt = built;
+      this.conversationHistory = this.conversationHistory.map((m) =>
+        m.id === msgId ? { ...m, text: currentBuilt, isStreaming: i + stepSize < tokens.length } : m
+      );
+      this.notifyConversationChange();
+      await new Promise((r) => setTimeout(r, 14));
+    }
+
+    this.currentRituMessageId = null;
+    this.conversationHistory = this.conversationHistory.map((m) =>
+      m.id === msgId
+        ? { ...m, text: fullText, isStreaming: false, status: 'completed' }
+        : m
+    );
+    this.notifyConversationChange();
+  }
+
+  /**
    * Adds an already completed Ritu message bubble with optional action badge
    */
-  public addCompletedRituMessage(text: string, toolActionSummary?: string): void {
+  public addCompletedRituMessage(
+    text: string,
+    toolActionSummary?: string,
+    reasoningSteps?: string[],
+    suggestedFollowUps?: string[]
+  ): void {
     this.finalizeRituTurn();
 
     const rituMsg: ConversationMessage = {
@@ -504,6 +722,8 @@ export class LiveSession {
       isStreaming: false,
       status: 'completed',
       toolActionSummary: toolActionSummary || this.activeToolAction?.displaySummary,
+      reasoningSteps,
+      suggestedFollowUps,
     };
 
     this.conversationHistory = [...this.conversationHistory, rituMsg];
@@ -511,9 +731,97 @@ export class LiveSession {
   }
 
   /**
-   * Speaks Ritu's text response using speech synthesis with female voice
+   * Speaks a message on demand (used by ChatGPT-style Read Aloud button)
    */
-  private speakTextResponse(text: string, onEndCallback?: () => void): void {
+  public speakMessageAloud(text: string): void {
+    const clean = text
+      .replace(/```[\s\S]*?```/g, ' Code block chat mein diya gaya hai. ')
+      .replace(/[#*`>_~]/g, '')
+      .trim();
+    this.speakTextResponse(clean);
+  }
+
+  public stopSpeaking(): void {
+    this.player.stopAll();
+    if (this.activeHtmlAudio) {
+      try {
+        this.activeHtmlAudio.pause();
+        this.activeHtmlAudio.currentTime = 0;
+      } catch {}
+      this.activeHtmlAudio = null;
+    }
+    if (typeof window !== 'undefined' && window.speechSynthesis) {
+      window.speechSynthesis.cancel();
+    }
+  }
+
+  /**
+   * Speaks EVERY response through Ritu's 100% Local 24kHz ONNX Neural Voice Engine (`/api/tts`),
+   * routed through AudioPlayer (Web Audio API + real AnalyserNode spectrum!) so the voice is
+   * 100% IDENTICAL across every greeting, long explanation, code summary, and tool action!
+   */
+  private speakTextResponse(text: string, onEndCallback?: () => void, _unusedAudioUrl?: string): void {
+    if (typeof window === 'undefined') {
+      if (onEndCallback) onEndCallback();
+      return;
+    }
+
+    this.stopSpeaking();
+
+    const runNeuralVoice = async () => {
+      try {
+        const res = await fetch('/api/tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            text,
+            voice: this.selectedVoice || 'RituCute15',
+          }),
+        });
+
+        if (!res.ok) {
+          throw new Error(`TTS HTTP ${res.status}`);
+        }
+
+        const wavArrayBuffer = await res.arrayBuffer();
+        if (wavArrayBuffer.byteLength <= 44) {
+          throw new Error('Empty WAV buffer');
+        }
+
+        // Strip 44-byte WAV header and convert 24kHz PCM16 bytes to Base64 for gapless AudioPlayer + real waveform spectrum!
+        const pcmBytes = new Uint8Array(wavArrayBuffer, 44);
+        let binary = '';
+        const chunkStep = 8192;
+        for (let i = 0; i < pcmBytes.length; i += chunkStep) {
+          binary += String.fromCharCode.apply(
+            null,
+            Array.from(pcmBytes.subarray(i, Math.min(i + chunkStep, pcmBytes.length)))
+          );
+        }
+        const base64Pcm = btoa(binary);
+
+        this.updateState('speaking');
+        this.updateConversationState('RITU_SPEAKING');
+        this.streamer.setSpeakingMode(true);
+
+        const durationMs = Math.max(400, (pcmBytes.length / 2 / 24000) * 1000);
+        await this.player.playChunk(base64Pcm);
+        this.player.notifyTurnComplete();
+
+        setTimeout(() => {
+          this.streamer.setSpeakingMode(false);
+          if (onEndCallback) onEndCallback();
+        }, durationMs + 120);
+      } catch (err) {
+        console.warn('[Ritu Neural Voice] Falling back to offline WebSpeech:', err);
+        this.speakViaWebSpeech(text, onEndCallback);
+      }
+    };
+
+    runNeuralVoice();
+  }
+
+  private speakViaWebSpeech(text: string, onEndCallback?: () => void): void {
     if (typeof window === 'undefined' || !window.speechSynthesis) {
       if (onEndCallback) onEndCallback();
       return;
@@ -521,25 +829,72 @@ export class LiveSession {
 
     try {
       window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.rate = 1.05;
-      utterance.pitch = 1.1; // Feminine pitch
+      const cleanSpeech = text
+        .replace(/```[\s\S]*?```/g, ' Maine pura code chat mein likh diya hai. ')
+        .replace(/https?:\/\/\S+/g, ' link ')
+        .replace(/\p{Extended_Pictographic}/gu, ' ')
+        .replace(/[\uFE00-\uFE0F\u200D\u2600-\u27BF\u2300-\u23FF\u2B00-\u2BFF]/g, ' ')
+        .replace(/[*#_`~>|•«»"“”‘’]/g, ' ')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
+
+      const utterance = new SpeechSynthesisUtterance(cleanSpeech);
+
+      // Voice persona pitch & rate tuning — RituCute15 = sweet, bright 15-year-old girl voice!
+      if (this.selectedVoice === 'RituCute15') {
+        utterance.pitch = 1.42; // Sweet, bright 15yo girl pitch
+        utterance.rate = 1.12;  // Youthful, lively teen speaking cadence
+      } else if (this.selectedVoice === 'Kore') {
+        utterance.pitch = 1.28;
+        utterance.rate = 1.1;
+      } else if (this.selectedVoice === 'Zephyr') {
+        utterance.pitch = 1.24;
+        utterance.rate = 1.08;
+      } else if (this.selectedVoice === 'Aoede') {
+        utterance.pitch = 1.2;
+        utterance.rate = 1.05;
+      } else {
+        utterance.pitch = 0.95;
+        utterance.rate = 1.02;
+      }
 
       const voices = window.speechSynthesis.getVoices();
-      const femaleVoice = voices.find((v) =>
-        (v.lang.startsWith('hi') || v.lang.includes('IN') || v.name.toLowerCase().includes('female') || v.name.toLowerCase().includes('zira') || v.name.toLowerCase().includes('google'))
-      );
-      if (femaleVoice) {
-        utterance.voice = femaleVoice;
+      const isMalePersona = ['Puck', 'Charon', 'Fenrir'].includes(this.selectedVoice);
+
+      // Rank Indian Hindi/English sweet feminine neural voices highest (Swara, Neerja, Heera, Google हिन्दी, Samantha, Aria, Zira)
+      const scoredVoices = voices.map((v) => {
+        const name = v.name.toLowerCase();
+        const lang = v.lang.toLowerCase();
+        let score = 0;
+
+        if (!isMalePersona) {
+          if (name.includes('swara') || name.includes('neerja') || name.includes('heera')) score += 50;
+          if (name.includes('google हिन्दी') || (name.includes('google') && lang.startsWith('hi'))) score += 45;
+          if (lang === 'hi-in' || lang === 'en-in') score += 30;
+          if (name.includes('aria') || name.includes('jenny') || name.includes('samantha') || name.includes('zira') || name.includes('female')) score += 20;
+          if (name.includes('natural') || name.includes('online')) score += 15;
+          if (name.includes('male') || name.includes('david') || name.includes('ravi') || name.includes('prabhat') || name.includes('madhur')) score -= 60;
+        } else {
+          if (name.includes('prabhat') || name.includes('madhur') || name.includes('ravi') || name.includes('david') || name.includes('male')) score += 40;
+          if (lang === 'hi-in' || lang === 'en-in') score += 20;
+        }
+        return { voice: v, score };
+      });
+
+      scoredVoices.sort((a, b) => b.score - a.score);
+      if (scoredVoices.length > 0 && scoredVoices[0].score > 0) {
+        utterance.voice = scoredVoices[0].voice;
       }
 
       this.updateState('speaking');
       this.updateConversationState('RITU_SPEAKING');
+      this.streamer.setSpeakingMode(true);
 
       let finished = false;
       const done = () => {
         if (!finished) {
           finished = true;
+          this.streamer.setSpeakingMode(false);
           if (onEndCallback) onEndCallback();
         }
       };
@@ -548,7 +903,7 @@ export class LiveSession {
       utterance.onerror = done;
 
       // Safety timeout in case browser does not fire speech events
-      const estimatedDurationMs = Math.max(1500, Math.min(10000, text.length * 75));
+      const estimatedDurationMs = Math.max(1500, Math.min(12000, cleanSpeech.length * 75));
       setTimeout(() => {
         done();
       }, estimatedDurationMs);
@@ -725,7 +1080,17 @@ export class LiveSession {
       if (this.state === 'disconnected' || this.state === 'error') return;
 
       const inputLevels = this.isMicAvailable ? this.streamer.getLevels() : { level: 0, frequencies: new Array(16).fill(0) };
-      const outputLevels = this.player.getLevels();
+      let outputLevels = this.player.getLevels();
+
+      // If Ritu is speaking via HD MP3 clip or Web Speech synthesis, animate energetic waveform levels!
+      if (this.state === 'speaking' && outputLevels.level < 0.05) {
+        const t = Date.now() / 90;
+        const syntheticFreqs = Array.from({ length: 16 }, (_, idx) =>
+          Math.max(0.15, Math.min(0.95, 0.45 + 0.35 * Math.sin(t + idx * 0.65) + 0.15 * Math.cos(t * 1.7 - idx)))
+        );
+        const avg = syntheticFreqs.reduce((a, b) => a + b, 0) / 16;
+        outputLevels = { level: avg, frequencies: syntheticFreqs };
+      }
 
       if (this.onLevelsChange) {
         this.onLevelsChange({

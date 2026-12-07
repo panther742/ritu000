@@ -11,6 +11,12 @@ interface RituVoiceModalProps {
 
 const VOICE_OPTIONS: VoiceOption[] = [
   {
+    id: 'RituCute15',
+    name: 'Ritu Cute (15yo)',
+    personalityTag: 'Cute 15-Year-Old Sweet, Bubbly & Energetic Girl',
+    gender: 'female',
+  },
+  {
     id: 'Aoede',
     name: 'Aoede',
     personalityTag: 'Warm, Charming & Natural',
@@ -67,7 +73,7 @@ export const RituVoiceModal: React.FC<RituVoiceModalProps> = ({
             </div>
             <div>
               <h3 className="text-lg font-bold text-white/90">Ritu Voice Persona</h3>
-              <p className="text-xs text-white/40">Select voice style for Gemini Live API</p>
+              <p className="text-xs text-white/40">Select voice style for Sovereign Speech Engine</p>
             </div>
           </div>
           <button
@@ -129,7 +135,7 @@ export const RituVoiceModal: React.FC<RituVoiceModalProps> = ({
         {/* Footer tip */}
         <div className="pt-3 border-t border-white/10 flex items-center gap-2 text-xs text-white/40">
           <Sparkles className="w-4 h-4 text-[#FF4E00] shrink-0" />
-          <span>Ritu uses 24kHz HD audio generation with zero-latency voice switching.</span>
+          <span>Powered by 100% Local Kokoro-82M Native Hindi + English Real Girl Neural Voice Engine.</span>
         </div>
       </div>
     </div>

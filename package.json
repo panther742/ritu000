@@ -1,17 +1,18 @@
 {
-  "name": "react-example",
+  "name": "ritu-sovereign-os",
   "private": true,
-  "version": "0.0.0",
+  "version": "4.0.0",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
+    "build:web": "vite build",
     "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
     "start": "node dist/server.cjs",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit"
   },
   "dependencies": {
-    "@google/genai": "^2.4.0",
+    "@echogarden/espeak-ng-emscripten": "^0.3.5",
     "@react-three/drei": "^10.7.7",
     "@react-three/fiber": "^9.7.0",
     "@tailwindcss/vite": "^4.1.14",
@@ -21,6 +22,8 @@
     "express": "^4.21.2",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
+    "onnxruntime-web": "^1.31.1",
+    "phonemizer": "^1.2.1",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "three": "^0.185.1",

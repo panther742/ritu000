@@ -117,7 +117,7 @@ function createSystemTray() {
       },
     },
     {
-      label: 'Voice Status: Active (Gemini Live)',
+      label: 'Voice Status: Sovereign Local Brain (Zero API)',
       enabled: false,
     },
     { type: 'separator' },

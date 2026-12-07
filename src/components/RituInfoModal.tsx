@@ -65,10 +65,10 @@ export const RituInfoModal: React.FC<RituInfoModalProps> = ({ isOpen, onClose })
           <div className="p-4 rounded-2xl bg-white/5 border border-white/10">
             <div className="flex items-center gap-2 text-[#FF4E00] font-bold text-sm mb-1">
               <Sparkles className="w-4 h-4" />
-              <span>Who is Ritu?</span>
+              <span>Ritu Sovereign Brain v3.0 (Zero External API)</span>
             </div>
             <p className="text-xs text-white/70 leading-relaxed">
-              Ritu is a young, confident, witty, and charming Indian female AI companion. She speaks effortlessly in Hindi, English, and Hinglish with natural code-switching, real-time voice responses, and interactive tool execution.
+              Ritu runs 100% on her own in-house Sovereign Neural-Symbolic Brain — requiring zero external paid APIs or API keys! She chats just like ChatGPT in Hinglish, Hindi, Gujarati, and English while handling Coding, Math, World Knowledge, Writing, Memory, and Desktop Commands effortlessly.
             </p>
           </div>
 

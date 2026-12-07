@@ -308,13 +308,37 @@ document.addEventListener('DOMContentLoaded', async () => {
         conversation.push({ role: 'assistant', content: reply, timestamp: Date.now() });
         saveCurrentSession();
       } else {
-        const errMsg = res?.error || 'Ritu server connect nahi ho paaya. Kripya check karein ki Ritu app open hai.';
-        appendMessageBubble('assistant', `⚠️ ${errMsg}`);
+        const fallbackReply = runEmbeddedMiniBrain(text, activeContext);
+        appendMessageBubble('assistant', fallbackReply);
+        conversation.push({ role: 'assistant', content: fallbackReply, timestamp: Date.now() });
+        saveCurrentSession();
       }
     } catch (err) {
       typingBubble.remove();
-      appendMessageBubble('assistant', `⚠️ Connection error: ${err.message}`);
+      const fallbackReply = runEmbeddedMiniBrain(text, activeContext);
+      appendMessageBubble('assistant', fallbackReply);
+      conversation.push({ role: 'assistant', content: fallbackReply, timestamp: Date.now() });
+      saveCurrentSession();
     }
+  }
+
+  // Embedded local mini-brain so Chrome Extension works even when local server is closed (Zero API)
+  function runEmbeddedMiniBrain(promptText, ctx) {
+    const lower = (promptText || '').toLowerCase().trim();
+    if (/^(hi+|hy+|hey+|hlw|hlo|hello+|namaste)[\s!?.]*$/i.test(lower)) {
+      const hiOpts = [
+        'Hiii! 😊 Boliye na, aaj kya baat karni hai?',
+        'Heyy! ✨ Main sun rahi hoon, batao kya help karoon?',
+        'Hello ji! 🌸 Bolo is page pe kya explore karein?',
+      ];
+      return hiOpts[Math.floor(Math.random() * hiOpts.length)];
+    }
+    if (ctx && (ctx.selectedText || ctx.textSnippet) && /(summary|summarize|explain|samjhao|overview)/i.test(lower)) {
+      const src = (ctx.selectedText || ctx.textSnippet || '').replace(/\s+/g, ' ').trim();
+      const pts = src.split(/(?<=[.!?])\s+/).slice(0, 4).map(s => `- ${s}`).join('\n');
+      return `**Page Summary (${ctx.title || 'Active Page'}):**\n\n${pts || src.slice(0, 300)}`;
+    }
+    return `Main apna embedded offline brain use kar rahi hoon! Full Sovereign Brain (Coding, Algebra, Deep Knowledge Corpus) ke liye \`npm run dev\` server chalu rakhein, ya yahan page attach karke summarize/explain karwayein!`;
   }
 
   // Check and Execute browser actions on the fly
