@@ -704,14 +704,23 @@ export class DesktopBridge {
       if (res.success) return res;
     }
 
-    // Browser fallback
+    // Browser fallback — verify window.open wasn't blocked by browser popup blocker!
     try {
       if (typeof window !== 'undefined') {
-        window.open(targetUrl, '_blank', 'noopener,noreferrer');
+        const openedWin = window.open(targetUrl, '_blank', 'noopener,noreferrer');
+        if (!openedWin) {
+          return {
+            success: false,
+            action: 'openWebsite',
+            error: `Browser ne popup block kar diya — [${title || targetUrl}](${targetUrl}) link par click karke khol lo.`,
+            data: { url: targetUrl },
+          };
+        }
         return {
           success: true,
           action: 'openWebsite',
           message: `Opened ${title || targetUrl}`,
+          data: { url: targetUrl },
         };
       }
     } catch (e: any) {

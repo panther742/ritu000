@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'http';
 import {
   runRituSovereignBrain,
   generateSovereignToolConfirmation,
+  toSpokenSummary,
   BrainMessageHistoryItem,
   BrainMemoryFact,
 } from './brain/RituSovereignBrain';
@@ -162,18 +163,12 @@ export default async function handler(req: IncomingMessage & { body?: any; query
       });
     }
 
-    // 4. Tool confirmation responder (Emoji-stripped natural spoken confirmation)
+    // 4. Tool confirmation responder (Max 2-sentence emoji-stripped natural spoken confirmation)
     if (pathname === '/api/command/respond' && req.method === 'POST') {
       const body = await readJsonBody(req);
       const { toolCall, toolResult } = body || {};
       const reply = generateSovereignToolConfirmation(toolCall || { name: 'action' }, toolResult);
-      const cleanSpoken = reply
-        .replace(/\p{Extended_Pictographic}/gu, ' ')
-        .replace(/[\uFE00-\uFE0F\u200D\u2600-\u27BF\u2300-\u23FF\u2B00-\u2BFF]/g, ' ')
-        .replace(/\*\*([^*]+)\*\*/g, '$1')
-        .replace(/[*#_`~>|"“”]/g, ' ')
-        .replace(/\s{2,}/g, ' ')
-        .trim();
+      const cleanSpoken = toSpokenSummary(reply);
 
       return sendJson(res, 200, {
         success: true,

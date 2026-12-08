@@ -320,6 +320,18 @@ export class LiveSession {
             this.updateState('listening');
             this.updateConversationState('LISTENING');
             this.startVisualizerLoop();
+            if (greetOnConnect) {
+              const wakeLine = 'Hey! Main Ritu hoon — bolo abhi kya kaam hai?';
+              await this.streamCompletedRituMessage(wakeLine);
+              this.addTranscript('ritu', wakeLine);
+              this.speakTextResponse(wakeLine, () => {
+                if (this.state !== 'disconnected' && this.state !== 'error') {
+                  this.updateState('listening');
+                  this.updateConversationState('LISTENING');
+                  this.startUserSTT();
+                }
+              });
+            }
           } else if (msg.type === 'audio' && msg.data) {
             // Received 24kHz PCM chunk from Ritu
             this.streamer.setSpeakingMode(true);
@@ -438,7 +450,7 @@ export class LiveSession {
 
     // Jarvis/Siri instant voice wake-up greeting so user immediately knows Ritu is awake & listening!
     if (greetOnConnect) {
-      const wakeLine = 'Haan ji! Main Ritu hoon, aapki personal assistant. Boliye kya kaam hai?';
+      const wakeLine = 'Hey! Main Ritu hoon — bolo abhi kya kaam hai?';
       await this.streamCompletedRituMessage(wakeLine);
       this.addTranscript('ritu', wakeLine);
       this.speakTextResponse(wakeLine, () => {

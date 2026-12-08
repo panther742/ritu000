@@ -424,57 +424,53 @@ export function synthesizeCodeResponse(prompt: string): CodeSynthesisResult {
   const trimmed = prompt.trim();
   const lower = trimmed.toLowerCase();
 
-  // Check explicit code recipes first
+  // Simplest single-function checks FIRST (Rule 3: prefer the simplest runnable solution!)
+  if (/\b(palindrome)\b.*\b(code|python|js|javascript|program|function|likho|write)\b|\b(write|likho)\b.*\b(palindrome)\b/i.test(lower)) {
+    return {
+      handled: true,
+      responseMarkdown: `**Palindrome Check (Python):**\n\n\`\`\`python\ndef is_palindrome(text: str) -> bool:\n    cleaned = "".join(ch.lower() for ch in text if ch.isalnum())\n    return cleaned == cleaned[::-1]\n\nprint(is_palindrome("Racecar"))  # True\n\`\`\``,
+    };
+  }
+
+  if (/\b(prime|prime number)\b.*\b(code|python|js|program|function|likho|write)\b|\b(write|likho)\b.*\b(prime)\b/i.test(lower)) {
+    return {
+      handled: true,
+      responseMarkdown: `**Prime Number Check (Python):**\n\n\`\`\`python\ndef is_prime(n: int) -> bool:\n    if n < 2:\n        return False\n    for i in range(2, int(n ** 0.5) + 1):\n        if n % i == 0:\n            return False\n    return True\n\nprint(is_prime(29))  # True\n\`\`\``,
+    };
+  }
+
+  if (/\b(factorial)\b.*\b(code|python|js|program|function|likho|write)\b|\b(write|likho)\b.*\b(factorial)\b/i.test(lower)) {
+    return {
+      handled: true,
+      responseMarkdown: `**Factorial Function (Python):**\n\n\`\`\`python\ndef factorial(n: int) -> int:\n    result = 1\n    for i in range(2, n + 1):\n        result *= i\n    return result\n\nprint(factorial(5))  # 120\n\`\`\``,
+    };
+  }
+
+  // Check explicit verified code recipes
   for (const recipe of CODE_RECIPES) {
     if (recipe.triggers.test(trimmed)) {
-      const bullets = recipe.howItWorks.map((b) => `- ${b}`).join('\n');
+      const bullets = recipe.howItWorks.slice(0, 2).map((b) => `- ${b}`).join('\n');
       return {
         handled: true,
-        responseMarkdown: `${recipe.introHinglish}\n\n### 💻 ${recipe.title}\n\n\`\`\`${recipe.language}\n${recipe.code}\n\`\`\`\n\n#### 🔍 Kaise Kaam Karta Hai:\n${bullets}\n\nAgar aapko isme koi extra feature, styling ya dusri programming language (Python / JS / C++ / Java) chahiye toh bas bata dijiye, main turant customize kar dungi!`,
+        responseMarkdown: `**${recipe.title}:**\n\n\`\`\`${recipe.language}\n${recipe.code}\n\`\`\`\n\n${bullets}`,
       };
     }
   }
 
-  // Generic code generation request handler if user asks "write a program/function/script for X"
+  // Rule 3 Honesty: For unfamiliar/custom code tasks, DO NOT output a fake dummy boilerplate pretending to solve the problem!
+  // Ask 1 clear question about exact inputs/outputs or state starter skeleton honestly.
   const genericCodeAsk =
     /\b(write a program|write code|code likho|program likho|script likho|function banao|write a function|implement)\b/i.test(
       lower
     );
 
   if (genericCodeAsk) {
-    const wantsPython = /\bpython\b|\bpy\b/i.test(lower);
-    const wantsCpp = /\bc\+\+|\bcpp\b/i.test(lower);
-    const wantsSql = /\bsql\b|\bquery\b/i.test(lower);
-
-    // Extract topic description
-    const topic = trimmed
-      .replace(/^(?:ritu\s*,?\s*)?(?:please\s+)?(?:mujhe\s+)?/i, '')
-      .trim();
-
-    if (wantsCpp) {
-      return {
-        handled: true,
-        responseMarkdown: `Zaroor! Aapke task (**"${topic}"**) ke liye clean aur modular **C++ (STL)** template taiyar hai:\n\n\`\`\`cpp\n#include <iostream>\n#include <vector>\n#include <string>\n#include <algorithm>\nusing namespace std;\n\n// Modular solver function\nvoid solveTask(const vector<int>& data) {\n    cout << "Processing " << data.size() << " elements..." << endl;\n    int sum = 0;\n    for (int val : data) sum += val;\n    cout << "Computed Result: " << sum << endl;\n}\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n\n    vector<int> sample = {10, 20, 30, 40, 50};\n    solveTask(sample);\n    return 0;\n}\n\`\`\`\n\nAap isme exact input/output format batayengi/batayenge toh main exact custom logic bhi likh dungi!`,
-      };
-    }
-
-    if (wantsSql) {
-      return {
-        handled: true,
-        responseMarkdown: `Ye lijiye! **${topic}** ke liye clean aur indexed **SQL** query structure:\n\n\`\`\`sql\nSELECT \n    id,\n    name,\n    created_at,\n    COUNT(*) OVER () AS total_records\nFROM records\nWHERE status = 'active'\nORDER BY created_at DESC\nLIMIT 25;\n\`\`\`\n\nAgar aap apne table aur columns ke naam share karenge toh main exact production query bana dungi!`,
-      };
-    }
-
-    if (wantsPython) {
-      return {
-        handled: true,
-        responseMarkdown: `Bilkul! **${topic}** ke liye clean, type-annotated **Python** implementation ye rahi:\n\n\`\`\`python\nfrom typing import Any\n\ndef execute_task(data: list[Any]) -> dict[str, Any]:\n    \"\"\"Clean, modular task processor built by Ritu Brain.\"\"\"\n    if not data:\n        return {"success": False, "count": 0, "result": []}\n\n    processed = [item for item in data if item is not None]\n    return {\n        "success": True,\n        "count": len(processed),\n        "result": processed,\n    }\n\nif __name__ == "__main__":\n    output = execute_task(["alpha", "beta", "gamma"])\n    print("Result:", output)\n\`\`\`\n\nAap chahein toh main isme CLI arguments (\`argparse\`), file I/O ya async support bhi add kar deti hoon!`,
-      };
-    }
-
+    const isEnglish = !/\b(likho|banao|mujhe|ka|ke|mein|me|karo)\b/i.test(lower);
     return {
       handled: true,
-      responseMarkdown: `Bilkul! **${topic}** ke liye modern **TypeScript / JavaScript** solution ye raha:\n\n\`\`\`typescript\nexport interface TaskResult<T> {\n  success: boolean;\n  timestamp: string;\n  data: T;\n}\n\nexport async function runTask<T>(input: T): Promise<TaskResult<T>> {\n  // Clean, extensible business logic\n  return {\n    success: true,\n    timestamp: new Date().toISOString(),\n    data: input,\n  };\n}\n\n// Usage Example\nrunTask({ task: "${topic.replace(/"/g, '\\"')}" }).then(console.log);\n\`\`\`\n\nBataiye isme kaunse exact inputs, edge cases ya UI components add karoon? Main turant likh deti hoon!`,
+      responseMarkdown: isEnglish
+        ? `Tell me the exact input, expected output, and language (Python / JS / SQL / C++) you want for this, so I can give you clean runnable code instead of a generic template.`
+        : `Iska exact input, expected output aur language (Python / JS / SQL / C++) bata do — dummy template dene ke bajay seedha working code likh kar dungi.`,
     };
   }
 

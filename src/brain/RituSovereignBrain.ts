@@ -114,7 +114,7 @@ const STOP_WORDS = new Set([
  * Strip markdown formatting to generate clean, natural speech text for Voice/TTS
  */
 export function toSpokenSummary(markdown: string): string {
-  const withoutCode = markdown.replace(/```[\s\S]*?```/g, ' Maine pura code chat mein likh diya hai, aap dekh sakte hain. ');
+  const withoutCode = markdown.replace(/```[\s\S]*?```/g, ' Maine pura code chat mein likh diya hai. ');
   const plain = withoutCode
     .replace(/https?:\/\/\S+/g, ' link ')
     .replace(/\p{Extended_Pictographic}/gu, ' ')
@@ -123,23 +123,32 @@ export function toSpokenSummary(markdown: string): string {
     .replace(/\*\*([^*]+)\*\*/g, '$1')
     .replace(/\*([^*]+)\*/g, '$1')
     .replace(/`([^`]+)`/g, '$1')
-    .replace(/^\s*[-*•]\s+/gm, '')
+    .replace(/^\s*[-*•\d+.]\s+/gm, '')
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
     .replace(/[*#_~>|•«»"“”‘’]/g, ' ')
-    .replace(/\n{2,}/g, '. ')
-    .replace(/\n/g, ' ')
+    .replace(/\n+/g, '. ')
+    .replace(/\.\s*\./g, '.')
     .replace(/\s{2,}/g, ' ')
     .trim();
 
-  // Keep spoken summary concise & lively for TTS (first ~320 chars at sentence boundary)
-  if (plain.length <= 340) return plain;
-  const cut = plain.slice(0, 340);
-  const lastPeriod = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('! '), cut.lastIndexOf('? '));
-  return lastPeriod > 100 ? cut.slice(0, lastPeriod + 1) : cut + '... Baaki details chat mein hain!';
+  // Rule 7: MAX 2 natural spoken sentences for TTS (just like talking on the phone)
+  const sentences = plain
+    .split(/(?<=[.!?।])\s+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+
+  const twoSentences = sentences.slice(0, 2).join(' ');
+  if (twoSentences && twoSentences.length <= 240) {
+    return twoSentences;
+  }
+
+  const cut = (twoSentences || plain).slice(0, 220);
+  const lastBoundary = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('! '), cut.lastIndexOf('? '));
+  return lastBoundary > 60 ? cut.slice(0, lastBoundary + 1) : cut.trim() + '.';
 }
 
 /**
- * Detect preferred response style from user's prompt
+ * Rule 2: Mirror the User's Exact Language (Hindi Devanagari -> Hindi, Pure English -> English, Hinglish -> Hinglish)
  */
 function detectLanguageStyle(
   text: string,
@@ -149,40 +158,90 @@ function detectLanguageStyle(
   if (/[\u0A80-\u0AFF]/.test(text)) return 'gujarati';
   if (/[\u0900-\u097F]/.test(text)) return 'hindi';
 
-  const hinglishMarkers = /\b(kya|kaise|kyu|kyun|mujhe|batao|samjhao|karo|banao|likho|hai|hain|nahi|acha|accha|tum|aap|mera|meri|apna|khudka|sub|sab|jese|jaise|bat|baat|kholo|chalao|sunao|yaar|bhai|dost)\b/i;
+  const hinglishMarkers =
+    /\b(kya|kaise|kaisi|kaisa|kese|kyu|kyun|kab|kahan|kaun|kon|mujhe|batao|samjhao|karo|kar|banao|likho|hai|hain|he|ho|hoon|hu|nahi|ni|acha|accha|tum|tumhe|tumhara|apna|khudka|sub|sab|jese|jaise|bat|baat|kholo|chalao|sunao|yaar|bhai|dost|kal|aaj|abhi|baje|uthana|jagana|yaad|pasand|rehta|kaam|chahiye|dikhao|bhejo|lagao)\b/i;
+
   if (hinglishMarkers.test(text)) return 'hinglish';
-  return 'hinglish'; // Default signature Ritu persona is warm Hinglish + clear English terms
+
+  // If the sentence uses English words (>= 2 alphabetic words with zero Hinglish markers), reply in clean English!
+  const englishWords = text.match(/\b[A-Za-z]{2,}\b/g) || [];
+  if (englishWords.length >= 2) {
+    return 'english';
+  }
+  if (/^(?:hi|hey|hello|thanks|thank you|bye|ok|okay|yes|no|sure|cool|nice)[!.?\s]*$/i.test(text.trim())) {
+    return 'hinglish';
+  }
+  return 'hinglish';
 }
 
 /**
- * Extract self-learning facts if user shares name, role, city, or preferences
+ * Rule 6: Extract & Update User Memory Facts (name, city, work/role, likes/preferences, notes)
+ * Overwrites existing key on contradiction so Ritu never clings to outdated values!
  */
 function extractUserFact(text: string): BrainMemoryFact | undefined {
-  const nameMatch =
-    text.match(/\b(?:my name is|i am|mera naam)\s+([A-Za-z\u0900-\u097F]{2,25})(?:\s+hai)?\b/i);
+  const clean = text.trim();
+
+  // 1. User Name ("mera naam Azhar hai", "my name is Azhar", "call me Azhar")
+  const nameMatch = clean.match(
+    /\b(?:my name is|call me|mera naam)\s+([A-Za-z\u0900-\u097F]{2,25})(?:\s+hai|\s+he)?\b/i
+  );
   if (nameMatch) {
     const val = nameMatch[1];
-    if (!['ritu', 'fine', 'good', 'here', 'ready', 'happy', 'sad', 'asking'].includes(val.toLowerCase())) {
+    if (!['ritu', 'fine', 'good', 'here', 'ready', 'happy', 'sad', 'kya', 'what'].includes(val.toLowerCase())) {
       const fact = { key: 'user_name', value: val, category: 'user_fact' };
       globalBrainMemory.set('user_name', fact);
       return fact;
     }
   }
 
-  const rememberMatch = text.match(
+  // 2. User City / Location ("main Ahmedabad mein rehta hoon", "I live in Mumbai", "I am from Surat")
+  const cityMatch =
+    clean.match(/\b(?:i live in|i am from|i'm from|my city is)\s+([A-Za-z\s]{2,25})/i) ||
+    clean.match(/\bmain\s+([A-Za-z]{2,22})\s+(?:mein|me|se)\s+(?:rehta|rehti|hoon|hu)\b/i);
+  if (cityMatch) {
+    const cityVal = cityMatch[1].trim();
+    const fact = { key: 'user_city', value: cityVal, category: 'user_fact' };
+    globalBrainMemory.set('user_city', fact);
+    return fact;
+  }
+
+  // 3. User Work / Profession ("main developer hoon", "I work as a designer")
+  const workMatch =
+    clean.match(/\b(?:i work as|my job is|i am a|i'm a)\s+([A-Za-z\s]{2,30})/i) ||
+    clean.match(/\bmain\s+(?:ek\s+)?([A-Za-z\s]{2,25})\s+(?:ka kaam karta|hoon|hu)\b/i);
+  if (
+    workMatch &&
+    !/\b(ready|happy|sad|bored|tired|fine|good|student|asking|here)\b/i.test(workMatch[1])
+  ) {
+    const roleVal = workMatch[1].trim();
+    if (/\b(developer|engineer|designer|founder|creator|doctor|teacher|trader|student|freelancer|entrepreneur|coder)\b/i.test(roleVal)) {
+      const fact = { key: 'user_work', value: roleVal, category: 'work' };
+      globalBrainMemory.set('user_work', fact);
+      return fact;
+    }
+  }
+
+  // 4. User Preference / Favorite ("mujhe Arijit Singh pasand hai", "I love cold coffee", "my favorite singer is...")
+  const favMatch =
+    clean.match(/\bmujhe\s+(.+?)\s+(?:bahut\s+)?pasand\s+(?:hai|he)\b/i) ||
+    clean.match(/\b(?:my favorite|mera favorite)\s+(.+)/i) ||
+    clean.match(/\bi\s+(?:really\s+)?(?:love|like)\s+([A-Za-z0-9\s]{2,35})/i);
+  if (favMatch) {
+    const prefVal = favMatch[1].trim();
+    const key = /arijit|song|music|singer|track/i.test(prefVal) ? 'favorite_music' : 'user_preference';
+    const fact = { key, value: prefVal, category: 'preference' };
+    globalBrainMemory.set(key, fact);
+    return fact;
+  }
+
+  // 5. Explicit Remember Note
+  const rememberMatch = clean.match(
     /(?:remember that|yaad rakhna ki|yaad rakho ki|yaad rakhna)\s+(.+)/i
   );
   if (rememberMatch) {
     const val = rememberMatch[1].trim();
-    const fact = { key: `note_${Date.now()}`, value: val, category: 'user_note' };
-    globalBrainMemory.set(fact.key, fact);
-    return fact;
-  }
-
-  const favMatch = text.match(/(?:my favorite|mera favorite|mujhe\s+.+\s+pasand hai)\s*(.*)/i);
-  if (favMatch) {
-    const fact = { key: 'user_preference', value: text.trim(), category: 'preference' };
-    globalBrainMemory.set('user_preference', fact);
+    const fact = { key: 'saved_note', value: val, category: 'user_note' };
+    globalBrainMemory.set('saved_note', fact);
     return fact;
   }
 
@@ -196,6 +255,20 @@ export function detectToolIntent(rawText: string): BrainToolCall | null {
   const cleanCmd = rawText.trim();
   const lower = cleanCmd.toLowerCase();
   const id = 'brain_tool_' + Date.now();
+
+  // Rule 3: Current Events / Live Prices / Scores / News / "abhi kaun hai" -> ALWAYS use `web_search`!
+  const isLiveInfoQuery =
+    /\b(live score|match score|ipl score|cricket score|aaj ka match|latest news|breaking news|aaj ki news|taaza khabar|share price|stock price|bitcoin price|btc price|gold rate|gold price|petrol price|dollar rate|abhi kaun hai|current pm|current president|current ceo|who is the current|who won|kaun jeeta|today'?s price|today'?s news|release date of)\b/i.test(
+      lower
+    );
+  if (isLiveInfoQuery) {
+    // Strip any accidental user name prefix for privacy before external search
+    const privacySafeQuery = cleanCmd
+      .replace(/\b(mera naam\s+\w+\s+hai|my name is\s+\w+)\b/gi, '')
+      .replace(/^(?:ritu\s+|hey ritu\s+|yaar\s+|batao\s+|tell me\s+)/i, '')
+      .trim();
+    return { id, name: 'web_search', args: { query: privacySafeQuery || cleanCmd } };
+  }
 
   // Do NOT trigger desktop/app tools if user is asking for code, explanation, essay, etc.
   if (
@@ -211,12 +284,28 @@ export function detectToolIntent(rawText: string): BrainToolCall | null {
     return { id, name: 'showAllMemories', args: {} };
   }
 
-  // 2. Reminders / Notes on HUD
+  // 2. Reminders / Alarms — Natural Real-Life Intent Guessing ("kal 8 baje uthana", "5 baje yaad dilana", "shaam ko gym reminder")
+  const wakeOrNaturalRem =
+    cleanCmd.match(/\b((?:kal|aaj|parso)?\s*(?:subah|shaam|raat|dopahar)?\s*\d{1,2}(?::\d{2})?\s*(?:am|pm|baje)?)\s*(?:ko\s+|pe\s+|par\s+)?(?:mujhe\s+)?(uthana|utha dena|jagana|jaga dena|alarm lagao|alarm set karo|yaad dilana)\b/i);
+  if (wakeOrNaturalRem) {
+    const timePart = wakeOrNaturalRem[1].trim();
+    const verbPart = wakeOrNaturalRem[2].toLowerCase();
+    const taskLabel = /utha|jaga|alarm/.test(verbPart) ? 'Wake up / Alarm' : 'Reminder';
+    return {
+      id,
+      name: 'setReminder',
+      args: {
+        task: taskLabel,
+        time: timePart || 'Tomorrow morning',
+      },
+    };
+  }
+
   const remMatch =
-    cleanCmd.match(/(?:remind me to|set a? reminder(?:\s+for|\s+to)?|reminder lagao|yaad dilana)\s+(.+)/i);
+    cleanCmd.match(/(?:remind me to|set a? reminder(?:\s+for|\s+to)?|reminder lagao|reminder set karo|yaad dilana)\s+(.+)/i);
   if (remMatch) {
     const fullTask = remMatch[1].trim();
-    const timeMatch = fullTask.match(/\b(?:at|on|in|subah|shaam|raat)\s+([0-9:apmAPM\s]+(?:minutes?|hours?|pm|am|baje)?)$/i);
+    const timeMatch = fullTask.match(/\b(?:at|on|in|kal|aaj|subah|shaam|raat)\s+([0-9:apmAPM\s]+(?:minutes?|hours?|pm|am|baje)?)$/i);
     return {
       id,
       name: 'setReminder',
@@ -227,14 +316,20 @@ export function detectToolIntent(rawText: string): BrainToolCall | null {
     };
   }
 
-  // 3. Weather Intent
+  // 2.5 Screen Vision ("screen dekho", "meri screen par kya hai", "inspect screen")
+  if (/\b(inspect screen|screen dekho|screen par kya hai|what'?s on my screen|vision check)\b/i.test(lower)) {
+    return { id, name: 'vision', args: {} };
+  }
+
+  // 3. Weather Intent (Check "[City] ka/mein mausam/weather" FIRST so "Ahmedabad ka mausam kaisa hai" extracts "Ahmedabad"!)
   const weatherMatch =
-    lower.match(/(?:weather in|weather of|temperature in|mausam)\s+([a-zA-Z\s]{2,25})/i) ||
-    lower.match(/([a-zA-Z]{3,20})\s+(?:mein|me|ka)\s+(?:weather|mausam|temperature)/i);
-  if (weatherMatch || /\b(aaj ka mausam|current weather|weather kaisa hai)\b/i.test(lower)) {
-    const locRaw = weatherMatch ? weatherMatch[1].trim() : 'Ahmedabad';
-    const ignored = ['aaj', 'abhi', 'today', 'kaisa', 'current', 'kya'];
-    const cleanLoc = ignored.includes(locRaw.toLowerCase()) ? 'Ahmedabad' : locRaw;
+    lower.match(/([a-zA-Z]{3,20})\s+(?:mein|me|ka|ki)\s+(?:weather|mausam|temperature)/i) ||
+    lower.match(/(?:weather in|weather of|temperature in|temperature of)\s+([a-zA-Z\s]{2,25})/i);
+  if (weatherMatch || /\b(aaj ka mausam|current weather|weather kaisa hai|mausam kaisa hai)\b/i.test(lower)) {
+    const userSavedCity = globalBrainMemory.get('user_city')?.value || 'Ahmedabad';
+    const locRaw = weatherMatch ? weatherMatch[1].replace(/\b(aaj|abhi|today|kaisa|hai|kya|batao)\b/gi, '').trim() : userSavedCity;
+    const ignored = ['aaj', 'abhi', 'today', 'kaisa', 'current', 'kya', 'bahar', 'wahan', 'yahan', ''];
+    const cleanLoc = ignored.includes(locRaw.toLowerCase()) ? userSavedCity : locRaw;
     return {
       id,
       name: 'getWeather',
@@ -378,9 +473,9 @@ export function detectToolIntent(rawText: string): BrainToolCall | null {
   }
 
   // Google Search explicit command
-  if (/\b(google par|search on google|google search)\b/i.test(lower)) {
-    const q = cleanCmd.replace(/\b(ritu|google|par|pe|on|search|karo|for)\b/gi, ' ').trim();
-    if (q) return { id, name: 'searchWeb', args: { query: q } };
+  if (/\b(google par|search on google|google search|web search)\b/i.test(lower)) {
+    const q = cleanCmd.replace(/\b(ritu|google|web|par|pe|on|search|karo|for)\b/gi, ' ').trim();
+    if (q) return { id, name: 'web_search', args: { query: q } };
   }
 
   // 9. MOBILE & CROSS-DEVICE HARDWARE INTENTS (Calls, SMS, WhatsApp, Torch, Vibrate, Battery, Maps, Fullscreen, OS Apps)
@@ -771,10 +866,10 @@ export function runRituSovereignBrain(req: BrainRequest): BrainResponse {
     reasoningSteps.push(`Memory Graph updated: [${learnedMemory.key} = ${learnedMemory.value}]`);
   }
 
-  // Step 0.8: Ritu Self-Identity & Personal AI Assistant Engine (BEFORE tool router so "kya tum phone aur pc control kar sakti ho" or "apne bare me batao" NEVER misfires!)
-  const selfIdentity = resolveRituSelfIdentity(rawMessage, userName);
+  // Step 0.8: Ritu Self-Identity & Personal AI Assistant Engine (Mirrors user language!)
+  const selfIdentity = resolveRituSelfIdentity(rawMessage, userName, langStyle);
   if (selfIdentity && selfIdentity.handled) {
-    reasoningSteps.push(`Self-Identity & Personal AI Assistant Engine matched (${selfIdentity.intent})`);
+    reasoningSteps.push(`Matched self-identity (${selfIdentity.intent})`);
     return {
       reply: selfIdentity.reply,
       spokenSummary: selfIdentity.spokenSummary,
@@ -787,15 +882,50 @@ export function runRituSovereignBrain(req: BrainRequest): BrainResponse {
     };
   }
 
+  // Step 0.9: Destructive Action Safety Gate (Rule 5: delete, format, payment, email send -> ask 1-line confirmation first!)
+  const isDestructiveRequest =
+    /\b(delete\s+(?:all|file|folder|everything|account|repo)|rm\s+-rf|format\s+(?:disk|drive|pc|c:)|pay\s+\d+|send\s+money|upi\s+payment|transfer\s+money|send\s+(?:an?\s+)?email\s+to|mail\s+bhej\s+do|delete\s+kar\s+do|format\s+kar\s+do)\b/i.test(
+      lower
+    ) && !/\b(how to|kaise|code|function|sql)\b/i.test(lower);
+
+  if (isDestructiveRequest) {
+    reasoningSteps.push('Safety gate triggered for destructive/financial/external send action');
+    const confirmReply =
+      langStyle === 'english'
+        ? `Hold on — this action can't be undone (**"${rawMessage}"**). Reply **"Yes, confirm"** if you really want me to proceed.`
+        : `Ek second — ye step undo nahi hoga (**"${rawMessage}"**). Pakka karna hai toh ek baar **"Haan confirm"** bol do.`;
+    return {
+      reply: confirmReply,
+      spokenSummary:
+        langStyle === 'english'
+          ? `Hold on, this action cannot be undone. Please confirm if you want me to proceed.`
+          : `Ek second, ye step undo nahi hoga. Pakka karna hai toh haan confirm bol do.`,
+      reasoningSteps,
+      requiresAction: false,
+      learnedMemory,
+      suggestedFollowUps: [],
+      detectedIntent: 'destructive_confirmation_required',
+      confidence: 0.99,
+    };
+  }
+
   // Step 1: Check Action / Tool Intent (if tools enabled)
   if (req.enableTools !== false) {
     const toolCall = detectToolIntent(rawMessage);
     if (toolCall) {
-      reasoningSteps.push(`Action Intent Detected -> Tool: ${toolCall.name}(${JSON.stringify(toolCall.args)})`);
-      const preReply = `Haan, abhi ${toolCall.name} execute kar rahi hoon...`;
+      reasoningSteps.push(`Matched tool: ${toolCall.name}(${JSON.stringify(toolCall.args)})`);
+      // Rule 5: NEVER claim the tool already completed before it confirms!
+      const preReply =
+        langStyle === 'english'
+          ? `Checking \`${toolCall.name}\` now...`
+          : `Ek second, \`${toolCall.name}\` chala rahi hoon...`;
+      const preSpoken =
+        langStyle === 'english'
+          ? `On it, running that now.`
+          : `Ek second, abhi kar rahi hoon.`;
       return {
         reply: preReply,
-        spokenSummary: preReply,
+        spokenSummary: preSpoken,
         reasoningSteps,
         requiresAction: true,
         toolCall,
@@ -807,7 +937,7 @@ export function runRituSovereignBrain(req: BrainRequest): BrainResponse {
     }
   }
 
-  // Step 2: Dynamic Non-Repetitive Conversational Replies (ChatGPT-style variety + Cute 15yo Girl Persona!)
+  // Step 2: Dynamic Non-Repetitive Conversational Replies (Mirrors User Language!)
   if (
     /^(?:hi+|hy+|hey+|heyy+|hlw|hlo|hello+|hola|yo|sup|namaste|namaskar|kem cho|good morning|gm|good evening|good afternoon|assalamualaikum|ram ram|jai shri krishna|radhe radhe)(?:\s+(?:ritu|ji|yaar|dost|bro))?[\s!?.]*$/i.test(
       lower
@@ -817,7 +947,7 @@ export function runRituSovereignBrain(req: BrainRequest): BrainResponse {
     return {
       reply: greet.text,
       spokenSummary: greet.spokenSummary,
-      reasoningSteps: ['Dynamic non-repetitive greeting composer'],
+      reasoningSteps: [`Language detected: ${langStyle}`, 'Generated greeting'],
       requiresAction: false,
       learnedMemory,
       suggestedFollowUps: [],
@@ -828,11 +958,11 @@ export function runRituSovereignBrain(req: BrainRequest): BrainResponse {
 
   // Short casual acknowledgements ("ok", "okay", "hmm", "acha", "haan", "nice", "done")
   if (/^(?:ok+|okay+|okk+|k|acha+|accha+|haan+|ha+|hmm+|hm+|thik hai|theek hai|sahi hai|great|nice|cool|awesome|perfect|done)[\s!?.]*$/i.test(lower)) {
-    const ack = composeDynamicAck(userName);
+    const ack = composeDynamicAck(userName, langStyle);
     return {
       reply: ack.text,
       spokenSummary: ack.spokenSummary,
-      reasoningSteps: ['Dynamic casual acknowledgement composer'],
+      reasoningSteps: [`Language detected: ${langStyle}`, 'Casual acknowledgement'],
       requiresAction: false,
       learnedMemory,
       suggestedFollowUps: [],
@@ -842,11 +972,11 @@ export function runRituSovereignBrain(req: BrainRequest): BrainResponse {
   }
 
   if (/^(?:thanks|thank you|thanku|thx|shukriya|dhanyawad|ty)(?:\s+(?:ritu|yaar|so much))?[\s!?.]*$/i.test(lower)) {
-    const grat = composeDynamicGratitude(userName);
+    const grat = composeDynamicGratitude(userName, langStyle);
     return {
       reply: grat.text,
       spokenSummary: grat.spokenSummary,
-      reasoningSteps: ['Dynamic gratitude composer'],
+      reasoningSteps: [`Language detected: ${langStyle}`, 'Gratitude reply'],
       requiresAction: false,
       learnedMemory,
       suggestedFollowUps: [],
@@ -856,11 +986,11 @@ export function runRituSovereignBrain(req: BrainRequest): BrainResponse {
   }
 
   if (/^(?:bye+|good night|gn|alvida|chalta hu|chalti hu|baad me baat karte hai|see you)[\s!?.]*$/i.test(lower)) {
-    const bye = composeDynamicFarewell(userName);
+    const bye = composeDynamicFarewell(userName, langStyle);
     return {
       reply: bye.text,
       spokenSummary: bye.spokenSummary,
-      reasoningSteps: ['Dynamic farewell composer'],
+      reasoningSteps: [`Language detected: ${langStyle}`, 'Farewell reply'],
       requiresAction: false,
       learnedMemory,
       suggestedFollowUps: [],
@@ -874,11 +1004,11 @@ export function runRituSovereignBrain(req: BrainRequest): BrainResponse {
       lower
     )
   ) {
-    const smallTalk = composeDynamicSmallTalk(lower, userName);
+    const smallTalk = composeDynamicSmallTalk(lower, userName, langStyle);
     return {
       reply: smallTalk.text,
       spokenSummary: smallTalk.spokenSummary,
-      reasoningSteps: ['Dynamic persona small-talk & empathy composer'],
+      reasoningSteps: [`Language detected: ${langStyle}`, 'Conversational small-talk'],
       requiresAction: false,
       learnedMemory,
       suggestedFollowUps: [],
@@ -887,67 +1017,73 @@ export function runRituSovereignBrain(req: BrainRequest): BrainResponse {
     };
   }
 
-  if (
-    /\b(who are you|tum kaun ho|apne baare mein batao|what can you do|tum kya kar sakti ho|kya kya aata hai|konsa api|which api|do you use api|apna brain|khudka brain)\b/i.test(
-      lower
-    )
-  ) {
-    const introVariants = [
-      `Hiii! Main **Ritu** hoon — aapki super-smart AI dost! 🎀✨\n\nSabse best baat pata hai? **Mera 100% khud ka dimaag (Sovereign Brain) hai—bina kisi external paid API ke!** Main aapke saath bilkul natural baat-cheet kar sakti hoon, aur ye sab chhutkiyon mein karti hoon:\n\n- 💬 **ChatGPT-Style Smart Chat**: Koi bhi sawal, salah, ideas, summaries, ya masti wali baatein!\n- 💻 **Coding & Math**: HTML/JS, React, Python, SQL code aur step-by-step math equations.\n- 🧠 **Self-Learning & Memory**: Jo aap sikhate ho ya batate ho, main hamesha yaad rakhti hoon.\n- 📱💻 **PC & Mobile Control**: Apps kholna, YouTube songs, reminders, weather aur system tasks.\n\nBolo aaj sabse pehle kya try karein? 😄`,
-      `Main **Ritu** hoon! 🌸 Ekdum energetic aur 100% self-contained AI assistant—mera poora brain isi system ke andar chalta hai (zero external APIs!).\n\nAap mujhse coding karwa lo, mushkil topics simple Hinglish mein samajh lo, emails/stories likhwa lo, ya apne PC aur Phone ke tasks bol do—main hamesha ready hoon! ✨`,
-    ];
-    const reply = pickFreshVariant(introVariants);
-
-    return {
-      reply,
-      spokenSummary:
-        'Hiii! Main Ritu hoon, aapki AI dost! Mera poora dimaag 100 percent khud ka hai bina kisi external API ke! Bolo aaj kya karein?',
-      reasoningSteps: [
-        'Self-awareness & Sovereign Architecture query matched',
-        'Verified 0 external API dependencies',
-      ],
-      requiresAction: false,
-      learnedMemory,
-      suggestedFollowUps: [
-        'Calculator ka complete HTML/JS code likho',
-        'Mujhe ek mast startup idea do',
-        'Ek funny joke sunao!',
-      ],
-      detectedIntent: 'capabilities',
-      confidence: 0.99,
-    };
-  }
-
-  // If user just introduced their name / fact
-  if (learnedMemory && rawMessage.split(/\s+/).length <= 8) {
-    const reply =
-      learnedMemory.key === 'user_name'
-        ? `Bahut pyara naam hai, **${learnedMemory.value}**! 😊 Maine apne memory graph mein save kar liya hai—ab main hamesha yaad rakhungi. Bataiye ${learnedMemory.value}, aaj kya explore karein?`
-        : `Done! Maine ye baat acche se yaad rakh li hai: *"${learnedMemory.value}"* 🧠✨ Jab bhi zaroorat hogi main recall kar lungi!`;
+  // If user just shared or updated a personal fact (name, city, work, preference)
+  if (learnedMemory && rawMessage.split(/\s+/).length <= 10) {
+    let reply = '';
+    if (learnedMemory.key === 'user_name') {
+      reply =
+        langStyle === 'english'
+          ? `Nice to meet you, **${learnedMemory.value}**! 😊 Got it saved — what are we working on?`
+          : `Done **${learnedMemory.value}**! 😊 Naam yaad rakh liya — bolo abhi kya karna hai?`;
+    } else if (learnedMemory.key === 'user_city') {
+      reply =
+        langStyle === 'english'
+          ? `Got it — noted that you're in **${learnedMemory.value}**!`
+          : `Sahi hai! Yaad rakh liya ki aap **${learnedMemory.value}** se ho.`;
+    } else {
+      reply =
+        langStyle === 'english'
+          ? `Noted: **"${learnedMemory.value}"** — saved to memory.`
+          : `Done, yaad rakh liya: **"${learnedMemory.value}"**.`;
+    }
     return {
       reply,
       spokenSummary: toSpokenSummary(reply),
       reasoningSteps,
       requiresAction: false,
       learnedMemory,
-      suggestedFollowUps: ['Tumhe mere baare mein kya yaad hai?', 'Mujhe AI seekhne ka roadmap do'],
+      suggestedFollowUps: [],
       detectedIntent: 'memory_saved',
       confidence: 0.97,
     };
   }
 
-  // Recall user name if asked "what is my name" / "mera naam kya hai"
+  // Recall user name / city / work / preferences naturally
   if (/\b(what is my name|mera naam kya hai|do you know my name)\b/i.test(lower)) {
     const reply = userName
-      ? `Aapka naam **${userName}** hai! 😊 Maine apni memory mein sambhal kar rakha hai.`
-      : `Abhi tak aapne mujhe apna naam nahi bataya! Aap bas likhiye *"Mera naam [Aapka Naam] hai"* aur main hamesha yaad rakhungi. 😊`;
+      ? langStyle === 'english'
+        ? `Your name is **${userName}**.`
+        : `Aapka naam **${userName}** hai!`
+      : langStyle === 'english'
+      ? `You haven't told me your name yet — tell me and I'll remember it!`
+      : `Abhi tak aapne apna naam nahi bataya — bata do, yaad rakh lungi!`;
     return {
       reply,
       spokenSummary: toSpokenSummary(reply),
-      reasoningSteps: ['Checked Sovereign Memory Store for key: user_name'],
+      reasoningSteps: ['Looked up user_name in memory'],
       requiresAction: false,
-      suggestedFollowUps: ['Tum kya-kya kar sakti ho?'],
+      suggestedFollowUps: [],
       detectedIntent: 'memory_recall',
+      confidence: 0.98,
+    };
+  }
+
+  if (/\b(where do i live|main kahan rehta|mera shehar|my city)\b/i.test(lower)) {
+    const cityFact = globalBrainMemory.get('user_city')?.value;
+    const reply = cityFact
+      ? langStyle === 'english'
+        ? `You live in **${cityFact}**.`
+        : `Aap **${cityFact}** mein rehte ho!`
+      : langStyle === 'english'
+      ? `You haven't mentioned your city yet.`
+      : `Aapne abhi tak apni city nahi batayi hai.`;
+    return {
+      reply,
+      spokenSummary: toSpokenSummary(reply),
+      reasoningSteps: ['Looked up user_city in memory'],
+      requiresAction: false,
+      suggestedFollowUps: [],
+      detectedIntent: 'memory_recall_city',
       confidence: 0.98,
     };
   }
@@ -955,20 +1091,23 @@ export function runRituSovereignBrain(req: BrainRequest): BrainResponse {
   // Date & Time queries
   if (/\b(what time is it|current time|kitne baje|aaj kya date hai|today'?s date|aaj kaunsa din hai|tarikh kya hai)\b/i.test(lower)) {
     const now = new Date();
-    const timeStr = now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const timeStr = now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
     const dateStr = now.toLocaleDateString('en-IN', {
       weekday: 'long',
       year: 'numeric',
       month: 'long',
       day: 'numeric',
     });
-    const reply = `Abhi samay hua hai **${timeStr}** aur aaj ki tarikh hai **${dateStr}**. ⏰`;
+    const reply =
+      langStyle === 'english'
+        ? `It's **${timeStr}** right now (**${dateStr}**).`
+        : `Abhi **${timeStr}** baje hain, aur aaj **${dateStr}** hai.`;
     return {
       reply,
       spokenSummary: toSpokenSummary(reply),
-      reasoningSteps: ['System clock & calendar queried locally'],
+      reasoningSteps: ['Read local system clock & date'],
       requiresAction: false,
-      suggestedFollowUps: ['Remind me to drink water in 30 minutes', 'Aaj ke liye study schedule banao'],
+      suggestedFollowUps: [],
       detectedIntent: 'date_time',
       confidence: 0.99,
     };
@@ -977,20 +1116,25 @@ export function runRituSovereignBrain(req: BrainRequest): BrainResponse {
   // Step 3: Math, Equations & Unit Conversion Engine
   const mathRes = solveMathOrLogic(rawMessage);
   if (mathRes.handled) {
-    reasoningSteps.push(`Symbolic Math Engine solved: ${mathRes.expression} -> ${mathRes.answer}`);
-    const stepLines = mathRes.steps ? `\n\n#### 🧮 Step-by-Step Calculation:\n` + mathRes.steps.map((s) => `- ${s}`).join('\n') : '';
-    const reply = `${mathRes.explanationHinglish}${stepLines}`;
+    reasoningSteps.push(`Calculated: ${mathRes.expression} = ${mathRes.answer}`);
+    const wantsDetail = /\b(step|explain|samjhao|kaise|detail|poora)\b/i.test(lower);
+    const stepLines =
+      wantsDetail && mathRes.steps ? `\n\n` + mathRes.steps.map((s) => `- ${s}`).join('\n') : '';
+    const reply =
+      langStyle === 'english' && mathRes.answer
+        ? `**${mathRes.answer}**${stepLines}`
+        : `${mathRes.explanationHinglish}${stepLines}`;
     return {
       reply,
-      spokenSummary: toSpokenSummary(mathRes.explanationHinglish || `Answer hai ${mathRes.answer}`),
+      spokenSummary: toSpokenSummary(
+        langStyle === 'english' && mathRes.answer
+          ? `The answer is ${mathRes.answer}.`
+          : mathRes.explanationHinglish || `Answer hai ${mathRes.answer}.`
+      ),
       reasoningSteps,
       requiresAction: false,
       learnedMemory,
-      suggestedFollowUps: [
-        'Solve 3x + 12 = 45',
-        'Solve x^2 - 7x + 12 = 0',
-        '18% of 4500 kitna hota hai?',
-      ],
+      suggestedFollowUps: [],
       detectedIntent: 'math_logic',
       confidence: 0.99,
     };
@@ -999,18 +1143,14 @@ export function runRituSovereignBrain(req: BrainRequest): BrainResponse {
   // Step 4: Code Synthesis Engine
   const codeRes = synthesizeCodeResponse(rawMessage);
   if (codeRes.handled && codeRes.responseMarkdown) {
-    reasoningSteps.push('Code Synthesis Engine matched pattern & generated verified template');
+    reasoningSteps.push('Generated runnable code snippet');
     return {
       reply: codeRes.responseMarkdown,
       spokenSummary: toSpokenSummary(codeRes.responseMarkdown),
       reasoningSteps,
       requiresAction: false,
       learnedMemory,
-      suggestedFollowUps: [
-        'Is code ki time complexity samjhao',
-        'Python mein Binary Search ka code likho',
-        'REST API kaise banate hain?',
-      ],
+      suggestedFollowUps: [],
       detectedIntent: 'code_synthesis',
       confidence: 0.96,
     };
@@ -1019,20 +1159,20 @@ export function runRituSovereignBrain(req: BrainRequest): BrainResponse {
   // Step 5: Creative Writing, Email, Summarization, Roadmaps, Jokes, Stories
   const creativeRes = handleCreativeAndProductivityTasks(rawMessage, req.pageContext, req.mode);
   if (creativeRes.handled && creativeRes.reply) {
-    reasoningSteps.push(...(creativeRes.steps || ['Creative & Productivity Engine generated output']));
+    reasoningSteps.push(...(creativeRes.steps || ['Drafted requested content']));
     return {
       reply: creativeRes.reply,
       spokenSummary: toSpokenSummary(creativeRes.reply),
       reasoningSteps,
       requiresAction: false,
       learnedMemory,
-      suggestedFollowUps: creativeRes.suggestions || ['Aur detail mein batao', 'Ek aur example do'],
+      suggestedFollowUps: [],
       detectedIntent: creativeRes.intent || 'creative_task',
       confidence: 0.94,
     };
   }
 
-  // Step 5.5: Check Follow-Up Modifiers, Comparisons ("X vs Y"), Brainstorming Ideas & Advice FIRST before single-topic corpus search so responses feel genuinely ChatGPT-like!
+  // Step 5.5: Follow-Up Modifiers, Comparisons ("X vs Y"), Brainstorming Ideas & Advice
   const isExplicitComparison =
     /\b(vs\.?|versus|difference between|kya farq|kya antar|compare)\b/i.test(lower);
   const isBrainstormOrAdvice =
@@ -1054,7 +1194,7 @@ export function runRituSovereignBrain(req: BrainRequest): BrainResponse {
     return {
       reply: dynamicSpecial.reply,
       spokenSummary: dynamicSpecial.spokenSummary,
-      reasoningSteps: [`ChatGPT-style dynamic handler matched (${dynamicSpecial.intent})`],
+      reasoningSteps: [`Handled ${dynamicSpecial.intent}`],
       requiresAction: false,
       learnedMemory,
       suggestedFollowUps: dynamicSpecial.suggestions,
@@ -1063,49 +1203,46 @@ export function runRituSovereignBrain(req: BrainRequest): BrainResponse {
     };
   }
 
-  // Step 6: Semantic Knowledge Corpus Retrieval
-  // Also incorporate previous conversation topic if user asks follow-up like "aur batao", "iska code dikhao", "explain more"
+  // Step 6: Verified Knowledge Corpus Retrieval (High precision threshold >= 10 so weak token overlaps NEVER trigger irrelevant essays!)
   let effectiveQuery = rawMessage;
   if (rawMessage.split(/\s+/).length <= 5 && history.length >= 2) {
     const lastUser = [...history]
       .reverse()
       .find((h) => h.role === 'user' || h.sender === 'user');
     const prevText = lastUser?.content || lastUser?.text || '';
-    if (prevText) {
+    if (prevText && /\b(aur batao|detail|example|code|more|elaborate)\b/i.test(lower)) {
       effectiveQuery = `${prevText} ${rawMessage}`;
-      reasoningSteps.push(`Context Carry-Over linked with previous query: "${prevText.slice(0, 60)}"`);
+      reasoningSteps.push(`Carried context from previous turn: "${prevText.slice(0, 50)}"`);
     }
   }
 
-  const matches = retrieveKnowledge(effectiveQuery);
+  // If the user is asking for a super-specific numeric constant, secret, or exact obscure figure NOT explicitly in our corpus, be honest instead of dumping a generic overview!
+  const asksSpecificConstant =
+    /\b(coupling constant|exact value|population of|pin code of|phone number of|net worth of|birth time of|blood group of)\b/i.test(
+      lower
+    );
+
+  const matches = asksSpecificConstant
+    ? []
+    : retrieveKnowledge(effectiveQuery).filter((m) => m.score >= 12);
   if (matches.length > 0) {
     const primary = matches[0].article;
     reasoningSteps.push(
-      `Semantic Vector Retrieval matched "${primary.title}" (score: ${matches[0].score.toFixed(1)})`
+      `Matched verified knowledge topic "${primary.title}" (score: ${matches[0].score.toFixed(1)})`
     );
 
+    const wantsDetail = /\b(detail|deep|elaborate|essay|full|step by step|poora|vistar)\b/i.test(lower);
     const summary = langStyle === 'english' ? primary.summaryEnglish : primary.summaryHinglish;
-    const points = primary.keyPoints.map((p) => `- ${p}`).join('\n');
-    const codeBlock = primary.codeExample
-      ? `\n\n#### 💻 Practical Example (${primary.codeExample.language}):\n\`\`\`${primary.codeExample.language}\n${primary.codeExample.code}\n\`\`\`\n*${primary.codeExample.explanation}*`
-      : '';
-
-    const secondaryNote =
-      matches.length > 1
-        ? `\n\n---\n💡 **Related Insight (${matches[1].article.title}):** ${matches[1].article.summaryHinglish}`
+    const topBullets = (wantsDetail ? primary.keyPoints : primary.keyPoints.slice(0, 3))
+      .map((p) => `- ${p}`)
+      .join('\n');
+    const codeBlock =
+      (wantsDetail || /\b(code|example|syntax)\b/i.test(lower)) && primary.codeExample
+        ? `\n\n\`\`\`${primary.codeExample.language}\n${primary.codeExample.code}\n\`\`\``
         : '';
 
-    const introOptions = [
-      `Chalo **${primary.title}** ko ekdum clear aur simple tareeke se samajhte hain! ✨`,
-      `Ooo **${primary.title}** — bahut interesting topic hai! Dekho iska main concept kya hai: 🌸`,
-      `Ye lo **${primary.title}** ka seedha aur smart breakdown: 🚀`,
-    ];
-    const outroOptions = [
-      `Batao iske kisi specific part mein aur deep jana hai ya ek real-life example doon? 😊`,
-      `Kaisa laga? Agar ispe short notes, quiz, ya code chahiye toh bas bol do! ✨`,
-      `Isme koi doubt ho ya agla level samajhna ho toh pucho na! 😄`,
-    ];
-    const reply = `### 🌟 ${primary.title}\n\n${pickFreshVariant(introOptions)}\n\n${summary}\n\n#### 📌 Key Highlights:\n${points}${codeBlock}${secondaryNote}\n\n${pickFreshVariant(outroOptions)}`;
+    // Rule 4: Direct answer FIRST in line 1, concise 2-6 lines by default!
+    const reply = `**${primary.title}:** ${summary}\n\n${topBullets}${codeBlock}`;
 
     return {
       reply,
@@ -1113,10 +1250,7 @@ export function runRituSovereignBrain(req: BrainRequest): BrainResponse {
       reasoningSteps,
       requiresAction: false,
       learnedMemory,
-      suggestedFollowUps: primary.followUpSuggestions || [
-        `${primary.title} par step-by-step roadmap banao`,
-        'Isko ek real-life example se samjhao',
-      ],
+      suggestedFollowUps: [],
       detectedIntent: `knowledge:${primary.category}`,
       confidence: Math.min(0.98, 0.72 + matches[0].score / 60),
     };
@@ -1124,30 +1258,33 @@ export function runRituSovereignBrain(req: BrainRequest): BrainResponse {
 
   // Step 7: Webpage Context Grounding (if attached from Chrome Extension or Context)
   if (req.pageContext && (req.pageContext.selectedText || req.pageContext.textSnippet)) {
-    const snippet = (req.pageContext.selectedText || req.pageContext.textSnippet || '').slice(0, 800);
-    reasoningSteps.push('Grounded answer on active webpage context');
-    const reply = `Maine aapke active page (**${req.pageContext.title || 'Webpage'}**) ka content dhyan se padh liya hai!\n\n**Aapka Sawal:** *"${rawMessage}"*\n\n**Page Analysis:**\n> ${snippet.slice(0, 320)}${snippet.length > 320 ? '...' : ''}\n\n- Is page ka main focus **${req.pageContext.title || 'is topic'}** ke core points ko clear karna hai.\n- Agar aap chahein toh main iska **point-wise summary**, **key notes**, ya **action plan** turant nikal deti hoon!`;
+    const snippet = (req.pageContext.selectedText || req.pageContext.textSnippet || '').slice(0, 600);
+    reasoningSteps.push('Read attached webpage snippet');
+    const reply = `**${req.pageContext.title || 'Page'}** ke hisaab se:\n> ${snippet.slice(0, 280)}${snippet.length > 280 ? '...' : ''}`;
     return {
       reply,
       spokenSummary: toSpokenSummary(reply),
       reasoningSteps,
       requiresAction: false,
       learnedMemory,
-      suggestedFollowUps: ['Is page ka complete summary do', 'Iske main points bullet list mein likho'],
+      suggestedFollowUps: [],
       detectedIntent: 'page_context_qa',
       confidence: 0.88,
     };
   }
 
-  // Step 8: ChatGPT-Style Dynamic Conversational & Multi-Turn Reasoning Synthesizer (Never repeats the same static answer!)
-  reasoningSteps.push('Dynamic ChatGPT-Style Multi-Turn Composer engaged');
-
+  // Step 8: Honesty & Direct Assistant Fallback (NEVER invent facts!)
   const dynamicOut = synthesizeChatGPTStyleResponse({
     rawMessage,
     history,
     userName,
     langStyle,
   });
+  reasoningSteps.push(
+    dynamicOut.intent === 'honest_uncertainty'
+      ? 'No verified offline match — returned honest uncertainty instead of guessing'
+      : `Handled conversational intent: ${dynamicOut.intent}`
+  );
 
   return {
     reply: dynamicOut.reply,
@@ -1157,12 +1294,12 @@ export function runRituSovereignBrain(req: BrainRequest): BrainResponse {
     learnedMemory,
     suggestedFollowUps: dynamicOut.suggestions,
     detectedIntent: dynamicOut.intent,
-    confidence: 0.91,
+    confidence: dynamicOut.intent === 'honest_uncertainty' ? 0.5 : 0.9,
   };
 }
 
 /**
- * Generates authentic feminine Hinglish confirmation after a tool executes
+ * Generates crisp, honest, real-life assistant confirmation AFTER a tool executes (Rule 5)
  */
 export function generateSovereignToolConfirmation(
   toolCall: { name: string; args?: Record<string, any> },
@@ -1175,75 +1312,74 @@ export function generateSovereignToolConfirmation(
   const isSuccess = Boolean(toolResult?.success);
   const args = toolCall?.args || {};
 
+  // Rule 5: Report failures plainly & crisply — NO promotional excuse lecture!
   if (!isSuccess) {
     const errMsg = String(toolResult?.error || '').toLowerCase();
-    const targetName = args.appName || args.folderName || toolCall.name;
+    const rawTarget = String(args.appName || args.folderName || toolCall.name);
+    const prettyTarget = rawTarget.charAt(0).toUpperCase() + rawTarget.slice(1);
     if (errMsg.includes('bridge') || errMsg.includes('connect') || toolResult?.verified === false) {
-      return `Main **${targetName}** open karne ki koshish kar rahi thi, par abhi Windows Desktop Bridge connect nahi hai. Web mode mein main chat, coding, math, research, reminders, weather aur websites sab chala sakti hoon!`;
+      return `${prettyTarget} open nahi kar payi — bridge connected hai?`;
     }
-    return `Maaf kijiye, ye action abhi complete nahi ho paya. ${toolResult?.error || ''}`.trim();
+    if (toolCall.name === 'getWeather') {
+      return `${args.location || 'City'} ka live weather abhi mil nahi paya — network check kar lo.`;
+    }
+    return `Ye kaam abhi ho nahi paya${toolResult?.error ? ` — ${toolResult.error}` : '.'}`;
   }
 
   switch (toolCall.name) {
     case 'mediaControl': {
       const act = String(args.action || 'pause').toLowerCase();
-      if (act === 'pause' || act === 'stop') return 'Haan, maine media pause kar diya hai!';
-      if (act === 'play' || act === 'resume') return 'Haan, play kar diya!';
-      if (act === 'next') return 'Ho gaya! Agla song chala diya hai.';
-      if (act === 'previous') return 'Haan, pichhla song laga diya hai.';
-      if (act === 'mute') return 'Haan, audio mute kar diya.';
-      if (act === 'unmute') return 'Haan, audio unmute kar diya.';
-      return 'Haan, media action kar diya!';
+      if (act === 'pause' || act === 'stop') return 'Media pause kar diya.';
+      if (act === 'play' || act === 'resume') return 'Play kar diya!';
+      if (act === 'next') return 'Next track laga diya.';
+      if (act === 'previous') return 'Previous track laga diya.';
+      if (act === 'mute') return 'Audio mute kar diya.';
+      if (act === 'unmute') return 'Audio unmute kar diya.';
+      return 'Media update kar diya.';
     }
     case 'adjustVolume': {
       const dir = String(args.direction || 'up').toLowerCase();
-      if (dir === 'mute') return 'Haan, volume mute kar diya!';
-      return `Haan, volume ${dir === 'up' ? 'badha' : 'kam'} kar diya hai!`;
+      if (dir === 'mute') return 'Volume mute kar diya.';
+      return `Volume ${dir === 'up' ? 'badha' : 'kam'} kar diya.`;
     }
     case 'setVolume':
-      return `Ho gaya! System volume **${args.volumePercent ?? 50}%** par set kar diya hai.`;
+      return `Volume **${args.volumePercent ?? 50}%** par set kar diya.`;
     case 'openApplication':
-      return `Haan, maine **${args.appName || 'application'}** khol diya hai!`;
+      return `**${args.appName || 'App'}** open kar diya.`;
     case 'openFolder':
-      return `Haan, **${args.folderName || 'folder'}** open kar diya hai!`;
+      return `**${args.folderName || 'Folder'}** open kar diya.`;
     case 'openWebsite':
-      return `Ye lijiye! Maine **${args.title || args.url || 'website'}** naye tab mein open kar diya hai.`;
+      return `**${args.title || args.url || 'Website'}** naye tab mein open kar diya.`;
     case 'playYouTubeMusic':
-      return `Chala diya! YouTube par **${args.song || 'song'}** open kar diya hai. 🎵`;
+      return `YouTube par **${args.song || 'music'}** chala diya. 🎵`;
     case 'searchYouTube':
-      return `Ho gaya! YouTube par **"${args.query}"** search kar diya hai.`;
+      return `YouTube par **"${args.query}"** search kar diya.`;
+    case 'web_search':
     case 'searchWeb':
-      return `Maine browser mein **"${args.query}"** search kar diya hai!`;
+      if (toolResult?.summary) {
+        return `${toolResult.summary}`;
+      }
+      return `Browser mein **"${args.query}"** search khol diya hai.`;
     case 'getWeather':
-      return `**${toolResult.location || args.location}** mein abhi mausam **${toolResult.temperature || 'pleasant'}** (${toolResult.condition || 'Clear'}) hai, aur humidity ${toolResult.humidity || '55%'} hai! 🌤️`;
+      return `**${toolResult.location || args.location}** mein abhi **${toolResult.temperature}** (${toolResult.condition}) hai, humidity ${toolResult.humidity || 'N/A'}.`;
     case 'setReminder':
-      return `Done! Maine aapka reminder save kar liya hai: **"${args.task}"** (${args.time || 'Soon'}). 🔔`;
+      return `Done — **${args.time || 'Today'}** ke liye **"${args.task}"** reminder set kar diya. 🔔`;
     case 'showAllMemories':
-      return toolResult.message || 'Ye rahi aapki saari saved memories!';
+      return toolResult.message || 'Ye rahi aapki saved memories.';
     case 'takeScreenshot':
-      return 'Haan, screenshot capture kar liya hai!';
+      return 'Screenshot save kar liya.';
+    case 'vision':
+    case 'inspectScreen':
+      return toolResult?.message || 'Screen check kar liya.';
     case 'makePhoneCall':
-      return `Haan, maine **${args.phoneNumber || 'number'}** ke liye phone dialer open kar diya hai! 📞`;
+      return `**${args.phoneNumber || 'Number'}** dialer mein khol diya.`;
     case 'sendWhatsApp':
-      return `Done! Maine WhatsApp message composer open kar diya hai${args.phoneNumber ? ` (**+${args.phoneNumber}**)` : ''}! 💬`;
+      return `WhatsApp composer khol diya${args.phoneNumber ? ` (**+${args.phoneNumber}**)` : ''}.`;
     case 'sendSMS':
-      return `Haan, SMS message screen open kar diya hai! ✉️`;
+      return `SMS screen khol diya.`;
     case 'openMapsNavigation':
-      return `Ye lijiye! **${args.destination || 'location'}** ke liye Google Maps navigation chalu kar diya hai! 🗺️`;
-    case 'toggleFlashlight':
-      return toolResult?.message || 'Flashlight command execute kar diya hai! 🔦';
-    case 'vibrateDevice':
-      return toolResult?.message || 'Phone vibrate kar diya hai! 📳';
-    case 'getDeviceStatus':
-      return `📱 **Device Telemetry:** ${toolResult?.message || 'All systems healthy!'}`;
-    case 'toggleWakeLock':
-    case 'toggleFullscreen':
-    case 'getCurrentLocation':
-    case 'openOSWindow':
-    case 'closeApplication':
-    case 'typeText':
-      return toolResult?.message || 'Haan, ye system command execute kar diya hai!';
+      return `**${args.destination || 'Location'}** ke liye Google Maps khol diya.`;
     default:
-      return toolResult?.message || 'Ho gaya! Maine ye kaam poora kar diya hai.';
+      return toolResult?.message || 'Done, ho gaya.';
   }
 }

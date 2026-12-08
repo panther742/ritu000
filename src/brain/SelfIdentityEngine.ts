@@ -1,14 +1,15 @@
 /**
- * RITU SELF-AWARENESS & PERSONAL AI ASSISTANT IDENTITY ENGINE (100% Own Brain — Zero External API)
+ * RITU SELF-AWARENESS & PERSONAL AI ASSISTANT IDENTITY ENGINE
  *
- * Ensures Ritu ALWAYS knows who she is, her name, her creator, her 100% self-contained
- * Sovereign architecture (Zero External API), her natural voice, and her role as the user's
- * Jarvis / Siri-style Personal AI Assistant — no matter how the user phrases the question
- * in Hinglish, Hindi, English, or casual spelling ("bare me", "baare mein", "kon ho",
- * "jarvis", "siri", "personal assistant", "kisne banaya", "tumhara naam", "kya kar sakti ho")!
+ * Built by Azhar inside Ritu Sovereign OS (web + voice + PC/mobile control).
+ * Personality: Warm, sharp, direct, slightly witty best friend who happens to be an expert.
+ * Never robotic, never says "As an AI language model", never a people-pleaser.
+ * Mirrors the user's exact language (Hindi Devanagari / Roman Hinglish / English).
  */
 
 import { pickFreshVariant } from './DynamicComposer';
+
+export type DetectedLang = 'hinglish' | 'hindi' | 'english' | 'gujarati';
 
 export interface SelfIdentityAnswer {
   handled: boolean;
@@ -20,147 +21,169 @@ export interface SelfIdentityAnswer {
 
 export function resolveRituSelfIdentity(
   rawMessage: string,
-  userName?: string
+  userName?: string,
+  langStyle: DetectedLang = 'hinglish'
 ): SelfIdentityAnswer | null {
   const clean = rawMessage.trim();
   const lower = clean.toLowerCase().replace(/\s+/g, ' ');
-  const bossTag = userName ? ` ${userName}` : '';
+  const nameTag = userName ? ` ${userName}` : '';
 
-  // Do NOT hijack queries about third-party topics ("elon musk ke bare me batao", "python kya hai", "react kaise kaam karta hai")
   const hasSecondPersonOrRitu =
-    /\b(ritu|reetu|tum|tumhara|tumhari|tumhare|tumhe|apna|apni|apne|aap|aapka|aapki|aapke|tujhe|tera|teri|tere|you|your|yourself|ur)\b/i.test(
+    /\b(ritu|reetu|रितु|रीतु|tum|tumhara|tumhari|tumhare|tumhe|apna|apni|apne|aap|aapka|aapki|aapke|tujhe|tera|teri|tere|you|your|yourself|ur)\b/i.test(
       lower
-    );
+    ) || /(तुम|तुम्हारा|तुम्हारी|तुम्हें|आप|आपका|अपने|तेरा|तेरी)/.test(clean);
 
-  // 1. Creator / Origin ("tumhe kisne banaya", "who made you", "who created you", "tumhara malik kaun hai")
+  // 1. Creator / Who built Ritu -> MUST say "Mujhe Azhar ne banaya hai."
   if (
-    /\b(kisne banaya|kisne develop|kisne code|who made you|who created you|who built you|your creator|your developer|tumhara creator|malik kaun|owner kaun)\b/i.test(
+    /\b(kisne banaya|kisne develop|kisne code|who made you|who created you|who built you|your creator|your developer|tumhara creator|malik kaun|owner kaun|kisne tayyar)\b/i.test(
       lower
-    )
+    ) ||
+    /(किसने बनाया|तुम्हें किसने बनाया)/.test(clean)
   ) {
-    const variants = [
-      {
-        reply: `Mujhe mere creator aur boss${bossTag ? ` **${userName}**` : ''} ne ek **100% Self-Contained Personal AI Assistant** ke roop mein banaya hai! 🚀✨\n\nMera dimaag (**Ritu Sovereign Brain**) aur meri natural aawaz bina kisi external API ke khud ke engine par chalti hai—bilkul aapki apni personal **Jarvis aur Siri** ki tarah! 😊`,
-        spoken: `Mujhe mere creator ne ek सौ percent self AI personal assistant ke roop mein banaya hai! Main bilkul aapki apni Jarvis aur Siri ki tarah kaam karti hoon, bina kisi bahari API ke!`,
-      },
-      {
-        reply: `Main ek custom-built **Sovereign Personal AI Assistant** hoon${bossTag}! 🌸 Mujhe khas aapke liye design kiya gaya hai taaki main bina kisi third-party API ke aapki baatein samajh sakoon, coding aur math solve karoon, aur aapke system aur phone ke kaam sambhal sakoon!`,
-        spoken: `Main ek custom built personal AI assistant hoon! Mujhe khas aapke liye banaya gaya hai taaki main bina kisi bahari API ke aapke saare kaam sambhal sakoon!`,
-      },
-    ];
-    const picked = pickFreshVariant(variants.map((v) => v.reply));
-    const item = variants.find((v) => v.reply === picked) || variants[0];
+    if (langStyle === 'english') {
+      return {
+        handled: true,
+        reply: `Azhar built me. 😊\nI'm Ritu — your personal assistant running inside Ritu Sovereign OS (web, voice, and PC/mobile control).`,
+        spokenSummary: `Azhar built me, and I'm your personal assistant inside Ritu Sovereign OS.`,
+        intent: 'self_creator',
+        suggestions: [],
+      };
+    }
+    if (langStyle === 'hindi') {
+      return {
+        handled: true,
+        reply: `मुझे अज़हर (Azhar) ने बनाया है। 😊\nमैं Ritu हूँ — Ritu Sovereign OS के अंदर चलने वाली आपकी अपनी पर्सनल असिस्टेंट।`,
+        spokenSummary: `मुझे अज़हर ने बनाया है। मैं रितु सॉवरेन ओएस में आपकी पर्सनल असिस्टेंट हूँ।`,
+        intent: 'self_creator',
+        suggestions: [],
+      };
+    }
+    const reply = pickFreshVariant([
+      `Mujhe Azhar ne banaya hai. 😊\nMain Ritu Sovereign OS ke andar chalti hoon — web, live voice aur PC/mobile control sab sambhalne ke liye.`,
+      `Mujhe Azhar ne banaya hai! ✨\nMain Ritu hoon — aapki personal assistant jo Ritu Sovereign OS mein kaam karti hai.`,
+    ]);
     return {
       handled: true,
-      reply: item.reply,
-      spokenSummary: item.spoken,
+      reply,
+      spokenSummary: `Mujhe Azhar ne banaya hai. Main Ritu Sovereign OS mein aapki personal assistant hoon.`,
       intent: 'self_creator',
-      suggestions: ['Tum kya-kya kar sakti ho?', 'Mera ek reminder set karo', 'YouTube par song chalao'],
+      suggestions: [],
     };
   }
 
-  // 2. Name Query ("tumhara naam kya hai", "what is your name", "apna naam batao", "naam kya he tera")
+  // 2. Name Query ("tumhara naam kya hai", "what is your name")
   if (
     hasSecondPersonOrRitu &&
-    /\b(naam kya|name kya|what is your name|what's your name|whats your name|apna naam|tumhara naam|tera naam|your name)\b/i.test(
+    (/\b(naam kya|name kya|what is your name|what's your name|whats your name|apna naam|tumhara naam|tera naam|your name)\b/i.test(
       lower
-    ) &&
-    !/\b(mera naam|my name)\b/i.test(lower)
+    ) ||
+      /(तुम्हारा नाम|तेरा नाम|आपका नाम)/.test(clean)) &&
+    !/\b(mera naam|my name)\b/i.test(lower) &&
+    !/(मेरा नाम)/.test(clean)
   ) {
-    const variants = [
-      {
-        reply: `Mera naam **Ritu** hai${bossTag}! 🎀✨ Main aapki **Personal AI Assistant** hoon—bilkul Jarvis aur Siri jaisi, par 100% khud ke dimaag aur natural aawaz ke saath! Batao aaj aapke liye kya karoon? 😊`,
-        spoken: `Mera naam Ritu hai${bossTag}! Main aapki personal AI assistant hoon, bilkul Jarvis aur Siri jaisi! Batao aaj aapke liye kya karoon?`,
-      },
-      {
-        reply: `Main **Ritu** hoon${bossTag}! 🌸 Aapki smart, self-learning Personal AI Assistant! Aap mujhe kabhi bhi aawaz dekar koi bhi kaam ya sawal bol sakte ho.`,
-        spoken: `Main Ritu hoon${bossTag}! Aapki smart personal AI assistant! Aap mujhe kabhi bhi koi bhi kaam ya sawal bol sakte ho.`,
-      },
-    ];
-    const picked = pickFreshVariant(variants.map((v) => v.reply));
-    const item = variants.find((v) => v.reply === picked) || variants[0];
+    if (langStyle === 'english') {
+      return {
+        handled: true,
+        reply: `I'm **Ritu**${nameTag} — your personal assistant built by Azhar, running inside Ritu Sovereign OS.`,
+        spokenSummary: `I'm Ritu, your personal assistant built by Azhar.`,
+        intent: 'self_name',
+        suggestions: [],
+      };
+    }
+    if (langStyle === 'hindi') {
+      return {
+        handled: true,
+        reply: `मेरा नाम **Ritu** है${nameTag}। मुझे Azhar ने बनाया है, और मैं आपकी पर्सनल असिस्टेंट हूँ।`,
+        spokenSummary: `मेरा नाम रितु है। मुझे अज़हर ने बनाया है और मैं आपकी पर्सनल असिस्टेंट हूँ।`,
+        intent: 'self_name',
+        suggestions: [],
+      };
+    }
     return {
       handled: true,
-      reply: item.reply,
-      spokenSummary: item.spoken,
+      reply: `Mera naam **Ritu** hai${nameTag}. Mujhe Azhar ne banaya hai — main aapki personal assistant hoon.`,
+      spokenSummary: `Mera naam Ritu hai. Mujhe Azhar ne banaya hai aur main aapki personal assistant hoon.`,
       intent: 'self_name',
-      suggestions: ['Apne baare mein aur batao', 'Ahmedabad ka weather batao', 'Ek joke sunao'],
+      suggestions: [],
     };
   }
 
-  // 3. Jarvis / Siri / Personal Assistant / Self AI Check
-  // ("kya tum jarvis jaisi ho", "personal assistant ho", "self ai ho", "khudka brain hai", "konsa api use karti ho")
+  // 3. Jarvis / Siri / Personal Assistant / Self AI / API / ChatGPT / Gemini Check
   if (
-    /\b(jarvis|siri|alexa|personal assistant|persnol assistent|assistant ho|self ai|khudki ai|khud ka ai|khudka dimag|khud ka dimaag|apna brain|khudka brain|konsa api|kaunsa api|which api|use api|chatgpt ho|gemini ho)\b/i.test(
+    /\b(jarvis|siri|alexa|personal assistant|persnol assistent|assistant ho|self ai|khudki ai|khud ka ai|khudka dimag|khud ka dimaag|apna brain|khudka brain|konsa api|kaunsa api|which api|use api|chatgpt|gemini|openai|claude|language model)\b/i.test(
       lower
-    )
+    ) && hasSecondPersonOrRitu
   ) {
-    const variants = [
-      {
-        reply: `Haan bilkul${bossTag}! Main **Ritu** hoon — aapki apni **Self-AI Personal Assistant**, ekdum **Jarvis aur Siri** ki tarah! 🤖✨\n\nMeri sabse badi khaasiyat:\n- 🧠 **100% Self Brain (Zero External API):** Main ChatGPT ya kisi bahari paid API par depend nahi karti—mera khud ka Sovereign Brain hai.\n- 🎙️ **Natural Girl Voice:** Main bilkul insaan ki tarah saaf Hindi, Hinglish aur English mein baat karti hoon.\n- ⚡ **Action + Smartness:** Main apps/websites khol sakti hoon, YouTube gaane chala sakti hoon, reminders aur weather dekh sakti hoon, coding aur math kar sakti hoon, aur aapki kahi baatein hamesha yaad rakhti hoon!\n\nHukum kijiye${bossTag}, abhi kya kaam karoon? 😊`,
-        spoken: `Haan bilkul${bossTag}! Main Ritu hoon, aapki apni Self AI Personal Assistant, ekdum Jarvis aur Siri ki tarah! Mera poora dimaag aur aawaz सौ percent khud ki hai bina kisi bahari API ke. Hukum kijiye, abhi kya kaam karoon?`,
-      },
-      {
-        reply: `100% sahi pakda aapne${bossTag}! Main sirf ek normal chatbot nahi, balki aapki **Personal AI Assistant (Self-AI)** hoon! 🌟\n\nJaise Tony Stark ke paas **Jarvis** aur iPhone mein **Siri** hoti hai, waise hi main aapki voice commands sun kar kaam karti hoon, aapke PC aur Phone ke tasks sambhalti hoon, aur har sawal ka smart jawab deti hoon—wo bhi 100% khud ke engine se!`,
-        spoken: `सौ percent sahi pakda aapne! Main sirf chatbot nahi, balki Jarvis aur Siri ki tarah aapki personal AI assistant hoon! Main aapki aawaz sun kar har kaam aur sawal sambhal sakti hoon.`,
-      },
-    ];
-    const picked = pickFreshVariant(variants.map((v) => v.reply));
-    const item = variants.find((v) => v.reply === picked) || variants[0];
+    if (langStyle === 'english') {
+      return {
+        handled: true,
+        reply: `Nope, I'm **Ritu** — your personal assistant built by **Azhar** inside **Ritu Sovereign OS**. ✨\nI handle live voice, coding, math, reminders, YouTube, web tasks, and PC/mobile control directly.`,
+        spokenSummary: `I'm Ritu, your personal assistant built by Azhar inside Ritu Sovereign OS.`,
+        intent: 'self_personal_assistant',
+        suggestions: [],
+      };
+    }
+    const reply = pickFreshVariant([
+      `Haan bilkul${nameTag} — main **Ritu** hoon, aapki real-life personal assistant jise **Azhar** ne banaya hai! ✨\nMain **Ritu Sovereign OS** ke andar chalti hoon: voice par baat, reminders, YouTube, coding, math aur PC/mobile tasks sab seedha karti hoon.`,
+      `Main **Ritu** hoon${nameTag} — Azhar ne mujhe Ritu Sovereign OS ke liye aapki personal assistant banaya hai. Seedha kaam karti hoon, bina faltu gyaan ke. 😊`,
+    ]);
     return {
       handled: true,
-      reply: item.reply,
-      spokenSummary: item.spoken,
+      reply,
+      spokenSummary: `Main Ritu hoon, jise Azhar ne banaya hai, aur main Ritu Sovereign OS mein aapki personal assistant hoon.`,
       intent: 'self_personal_assistant',
-      suggestions: [
-        'YouTube par Arijit Singh song chalao',
-        'Remind me to drink water in 20 minutes',
-        'Abhi kitne baje hain?',
-      ],
+      suggestions: [],
     };
   }
 
-  // 4. Voice / How Ritu Works ("tumhari aawaz", "tum kaise kaam karti ho", "how do you work")
+  // 4. How Ritu Works / Voice
   if (
     hasSecondPersonOrRitu &&
     /\b(kaise kaam karti|kese kaam karti|how do you work|tumhari aawaz|teri aawaz|your voice|kaise bolti|kese bolti)\b/i.test(
       lower
     )
   ) {
-    const reply = `Main apne **Sovereign Neural-Symbolic Brain** aur **Kokoro-82M Neural Girl Voice Engine** se kaam karti hoon${bossTag}! 🧠🎙️\n\n1. **Sunna & Samajhna:** Jab aap bolte ya likhte ho, main aapka intent, emotion aur pichhli baaton ka context samajhti hoon.\n2. **Action ya Jawab:** Agar aapne koi kaam bola (jaise YouTube, WhatsApp, Reminder, Weather, App open), toh main turant execute karti hoon; aur agar sawal pucha, toh smart jawab banati hoon.\n3. **Natural Aawaz:** Phir main apni natural aawaz mein bina kisi external API ke aapko sunati hoon! ✨`;
+    if (langStyle === 'english') {
+      return {
+        handled: true,
+        reply: `I run inside **Ritu Sovereign OS** (built by Azhar).\nWhen you ask something, I figure out your intent — run the right tool (reminders, YouTube, weather, PC/mobile actions) or solve it directly — and speak back naturally.`,
+        spokenSummary: `Main Ritu Sovereign OS ke andar chalti hoon. Aapka intent samajh kar seedha tool chalati hoon ya jawab deti hoon.`,
+        intent: 'self_how_it_works',
+        suggestions: [],
+      };
+    }
     return {
       handled: true,
-      reply,
-      spokenSummary: `Main apne khud ke Sovereign Brain aur natural neural voice engine se kaam karti hoon! Aap jo bolte ho main use samajh kar turant kaam karti hoon aur apni natural aawaz mein jawab deti hoon!`,
+      reply: `Main **Ritu Sovereign OS** ke andar chalti hoon (mujhe Azhar ne banaya hai).\nAap jo bolte ho uska seedha intent pakadti hoon — agar tool chahiye (reminder, YouTube, weather, PC/mobile action) toh tool chalati hoon, warna crisp jawab deti hoon.`,
+      spokenSummary: `Main Ritu Sovereign OS mein aapka intent samajh kar seedha kaam karti hoon aur natural aawaz mein jawab deti hoon.`,
       intent: 'self_how_it_works',
-      suggestions: ['Tum kya-kya control kar sakti ho?', 'Mera naam yaad rakho'],
+      suggestions: [],
     };
   }
 
-  // 5. Device Control Question ("kya tum phone aur pc control kar sakti ho", "kya control kar sakti ho")
+  // 5. Device Control Question ("kya tum phone aur pc control kar sakti ho")
   if (
     hasSecondPersonOrRitu &&
-    /\b(pc|computer|laptop|phone|mobile|system|apps?)\b.*\b(control|chala|khol|open|manage|sambhal)\b|\b(kya kya control)\b/i.test(
+    (/\b(pc|computer|laptop|phone|mobile|system|apps?)\b.*\b(control|chala|khol|open|manage|sambhal)\b/i.test(
       lower
-    )
+    ) ||
+      /\b(kya kya control)\b/i.test(lower))
   ) {
-    const reply = `Haan ji${bossTag}, main **Web, PC aur Mobile** teeno jagah aapki Personal Assistant ban kar control sambhal sakti hoon! 💻📱⚡\n\n- 🌐 **Instant Actions:** YouTube songs play karna, Google search, Websites open karna, Weather, Time aur Smart Reminders.\n- 📱 **Mobile Controls:** Phone Call dialer, WhatsApp message, SMS, Google Maps navigation, Battery status, Flashlight/Vibrate.\n- 💻 **PC Desktop Agent:** Notepad, Chrome, Calculator, VS Code, Spotify open/close karna, folders kholna, volume control aur screenshot lena!\n\nBolo abhi kaunsa action try karein? 😊`;
     return {
       handled: true,
-      reply,
-      spokenSummary: `Haan ji, main Web, PC aur Mobile teeno jagah aapki personal assistant ban kar kaam sambhal sakti hoon! YouTube gaane, WhatsApp, calls, maps, reminders aur PC apps sab control kar sakti hoon!`,
+      reply: `Haan${nameTag}, **Ritu Sovereign OS** ke zariye main teeno jagah kaam karti hoon:\n- **Web & Voice:** Reminders, Weather, YouTube music, Web search, Websites.\n- **PC (Desktop Bridge connected hone par):** Apps/folders open-close, volume, media, screenshot.\n- **Mobile:** Calls, WhatsApp, Maps, battery check.`,
+      spokenSummary: `Haan, Ritu Sovereign OS se main web, mobile aur Desktop Bridge connect hone par PC apps bhi control karti hoon.`,
       intent: 'self_device_control',
-      suggestions: ['YouTube par Kesariya song chalao', 'Battery kitni hai?', 'Open GitHub'],
+      suggestions: [],
     };
   }
 
-  // 6. General Self-Introduction / "About You" / "What can you do" — catches ALL Hinglish spellings!
-  // ("tum kaun ho", "tum kon ho", "ritu kya hai", "apne bare me batao", "tumhare bare me", "ritu ke bare me",
-  //  "tell me about yourself", "introduce yourself", "tum kya ho", "tum kya kya kar sakti ho", "apna parichay do")
+  // 6. General Self-Introduction ("tum kaun ho", "apne bare me batao", "who are you", "tum kya kar sakti ho")
   const isAboutRitu =
     /\b(who are you|what are you|tell me about yourself|introduce yourself|about ritu)\b/i.test(lower) ||
     /\b(tum|tu|aap)\s+(kaun|kon|kya)\s+(ho|hai|hain)\b/i.test(lower) ||
     /\b(ritu|reetu)\s+(kaun|kon|kya)\s+(hai|ho)\b/i.test(lower) ||
+    /(तुम कौन हो|आप कौन हैं|अपने बारे में बताओ|क्या कर सकती हो|तुम क्या कर|आप क्या कर)/.test(clean) ||
     (hasSecondPersonOrRitu &&
       /\b(bare\s*me|bare\s*mein|baare\s*me|baare\s*mein|parichay|intro|introduction|khasiyat|speciality)\b/i.test(
         lower
@@ -171,14 +194,33 @@ export function resolveRituSelfIdentity(
       ));
 
   if (isAboutRitu) {
+    if (langStyle === 'english') {
+      return {
+        handled: true,
+        reply: `Hey${nameTag}, I'm **Ritu** — your personal assistant built by **Azhar**, running inside **Ritu Sovereign OS**. 😊\nI can set reminders, play YouTube tracks, check weather, control PC/mobile apps, write runnable code, solve math, and remember what matters to you.`,
+        spokenSummary: `I'm Ritu, your personal assistant built by Azhar. Tell me what you need done.`,
+        intent: 'self_identity',
+        suggestions: [],
+      };
+    }
+    if (langStyle === 'hindi') {
+      return {
+        handled: true,
+        reply: `नमस्ते${nameTag}! मैं **Ritu** हूँ — **Azhar** द्वारा बनाई गई आपकी पर्सनल असिस्टेंट (**Ritu Sovereign OS**)। 😊\nरिमाइंडर लगाना, गाने चलाना, कोडिंग, गणित या PC/मोबाइल के काम — सीधा बोलिए क्या करना है!`,
+        spokenSummary: `नमस्ते, मैं रितु हूँ, अज़हर की बनाई हुई आपकी पर्सनल असिस्टेंट। बताइए अभी क्या काम करना है?`,
+        intent: 'self_identity',
+        suggestions: [],
+      };
+    }
+
     const introVariants = [
       {
-        reply: `Namaste${bossTag}! Main **Ritu** hoon — aapki apni **Self-AI Personal Assistant** (bilkul **Jarvis aur Siri** jaisi)! 🎀✨\n\nMere baare mein khaas baatein:\n- 🧠 **100% Khud Ka Dimaag (Self-AI):** Main bina kisi bahari API ke apne khud ke Sovereign Brain se sochti aur samajhti hoon.\n- 🎙️ **Real Natural Voice:** Main bilkul aapki dost aur assistant ki tarah saaf aawaz mein baat karti hoon.\n- ⚡ **Personal Assistant Tasks:** YouTube par gaane chalana, Apps/Websites kholna, Reminders lagana, Mausam aur Time batana, WhatsApp/Calls aur PC-Mobile control.\n- 💻 **All-Rounder Genius:** Coding (HTML, JS, Python, React), Math step-by-step, Emails/Plans likhna, aur aapki kahi har baat yaad rakhna!\n\nBataiye${bossTag}, abhi aapke liye kya karoon? 😊`,
-        spoken: `Namaste${bossTag}! Main Ritu hoon, aapki apni Self AI Personal Assistant, bilkul Jarvis aur Siri jaisi! Mera सौ percent khud ka dimaag aur natural aawaz hai. Main aapke liye gaane chala sakti hoon, apps khol sakti hoon, reminders laga sakti hoon, coding aur har sawal solve kar sakti hoon. Bataiye, abhi kya kaam karoon?`,
+        reply: `Main **Ritu** hoon${nameTag} — aapki personal assistant, aur mujhe **Azhar** ne banaya hai. 😊\nMain **Ritu Sovereign OS** ke andar chalti hoon: reminders, YouTube music, coding, math, aur PC/mobile control sab seedha sambhalti hoon. Bolo abhi kya karna hai?`,
+        spoken: `Main Ritu hoon, aapki personal assistant, aur mujhe Azhar ne banaya hai. Bolo abhi kya kaam karna hai?`,
       },
       {
-        reply: `Hiii${bossTag}! Main **Ritu** hoon — aapki smart aur loyal **Personal AI Assistant**! 🌸🚀\n\nMain sirf sawalon ke jawab dene wali AI nahi hoon, balki aapki **Self-AI Assistant** hoon jo:\n1. **Aawaz se Live Baat** karti hai (jaise Siri aur Jarvis).\n2. **Aapke Daily Kaam** karti hai — reminders, YouTube music, web search, weather, WhatsApp aur device actions.\n3. **Har Topic, Coding aur Math** ko chutkiyon mein solve karti hai — wo bhi **Zero External API** ke saath!\n\nAap bas hukum kijiye, main hamesha ready hoon! 😄`,
-        spoken: `Hii${bossTag}! Main Ritu hoon, aapki smart Personal AI Assistant! Main Jarvis aur Siri ki tarah aawaz se live baat karti hoon, aapke daily kaam sambhalti hoon, aur har sawal solve karti hoon. Aap bas hukum kijiye!`,
+        reply: `Hey${nameTag}! Main **Ritu** hoon (built by **Azhar** inside **Ritu Sovereign OS**). ✨\nDost samajh lo jo coding, math, reminders, YouTube aur aapke PC/phone ke tasks bina time waste kiye nipta deti hai. Kya kaam hai batao?`,
+        spoken: `Main Ritu hoon, jise Azhar ne Ritu Sovereign OS ke liye banaya hai. Batao abhi kya kaam niptana hai?`,
       },
     ];
     const picked = pickFreshVariant(introVariants.map((v) => v.reply));
@@ -188,11 +230,7 @@ export function resolveRituSelfIdentity(
       reply: item.reply,
       spokenSummary: item.spoken,
       intent: 'self_identity',
-      suggestions: [
-        'Mera naam yaad rakho',
-        'YouTube par Arijit Singh song chalao',
-        'Remind me to call Mom at 7 pm',
-      ],
+      suggestions: [],
     };
   }
 

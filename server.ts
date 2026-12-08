@@ -7,6 +7,7 @@ import { createServer as createViteServer } from 'vite';
 import {
   runRituSovereignBrain,
   generateSovereignToolConfirmation,
+  toSpokenSummary,
   BrainMessageHistoryItem,
   BrainMemoryFact,
 } from './src/brain/RituSovereignBrain';
@@ -153,13 +154,7 @@ async function startServer() {
   app.post('/api/command/respond', (req, res) => {
     const { toolCall, toolResult } = req.body || {};
     const reply = generateSovereignToolConfirmation(toolCall || { name: 'action' }, toolResult);
-    const cleanSpoken = reply
-      .replace(/\p{Extended_Pictographic}/gu, ' ')
-      .replace(/[\uFE00-\uFE0F\u200D\u2600-\u27BF\u2300-\u23FF\u2B00-\u2BFF]/g, ' ')
-      .replace(/\*\*([^*]+)\*\*/g, '$1')
-      .replace(/[*#_`~>|"“”]/g, ' ')
-      .replace(/\s{2,}/g, ' ')
-      .trim();
+    const cleanSpoken = toSpokenSummary(reply);
     return res.json({
       success: true,
       reply,
@@ -516,7 +511,7 @@ async function startServer() {
             first?.response
           );
           sessionHistory.push({ role: 'assistant', content: confirmText });
-          const cleanSpoken = confirmText.replace(/\*\*([^*]+)\*\*/g, '$1');
+          const cleanSpoken = toSpokenSummary(confirmText);
 
           if (clientWs.readyState === WebSocket.OPEN) {
             clientWs.send(

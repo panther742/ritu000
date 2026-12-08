@@ -1064,19 +1064,99 @@ export class ToolManager {
           break;
         }
 
-        // 6. searchWeb
+        // 6. web_search / searchWeb — Real Live Web Info Lookup (DuckDuckGo Instant Answer + Wikipedia REST API) + Google Search fallback!
+        case 'web_search':
         case 'searchWeb': {
-          const query = (args.query as string) || '';
-          const bridgeRes = await this.bridge.searchWeb(query);
+          const query = ((args.query as string) || '').trim();
+          let liveSummary = '';
 
+          try {
+            // 1. Try DuckDuckGo Instant Answer JSON API (CORS-enabled, zero auth)
+            const ddgRes = await fetch(
+              `https://api.duckduckgo.com/?q=${encodeURIComponent(query)}&format=json&no_html=1&skip_disambig=1`
+            );
+            if (ddgRes.ok) {
+              const ddg = await ddgRes.json();
+              if (ddg?.AbstractText && String(ddg.AbstractText).trim().length > 20) {
+                liveSummary = String(ddg.AbstractText).trim();
+              } else if (ddg?.Answer && String(ddg.Answer).trim().length > 3) {
+                liveSummary = String(ddg.Answer).trim();
+              }
+            }
+          } catch {}
+
+          // 2. Try Wikipedia Summary REST API if DDG had no instant abstract
+          if (!liveSummary) {
+            try {
+              const cleanWikiQ = query
+                .replace(/\b(who is|what is|kaun hai|abhi kaun hai|tell me about|latest|current)\b/gi, '')
+                .trim();
+              if (cleanWikiQ.length >= 2) {
+                const searchRes = await fetch(
+                  `https://en.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(cleanWikiQ)}&limit=1&namespace=0&format=json&origin=*`
+                );
+                if (searchRes.ok) {
+                  const openData = await searchRes.json();
+                  const topTitle = openData?.[1]?.[0];
+                  if (topTitle) {
+                    const sumRes = await fetch(
+                      `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(topTitle)}`
+                    );
+                    if (sumRes.ok) {
+                      const sumJson = await sumRes.json();
+                      if (sumJson?.extract) {
+                        const sentences = String(sumJson.extract).split(/(?<=[.!?])\s+/).slice(0, 2).join(' ');
+                        liveSummary = `**${sumJson.title}:** ${sentences}`;
+                      }
+                    }
+                  }
+                }
+              }
+            } catch {}
+          }
+
+          // If we got verified live summary text, return it directly without forcing an extra popup!
+          if (liveSummary) {
+            const searchUrl = `https://www.google.com/search?q=${encodeURIComponent(query)}`;
+            result = {
+              success: true,
+              action: 'web_search',
+              query,
+              summary: `${liveSummary}\n\n🔗 [Google par latest results dekho](${searchUrl})`,
+              message: liveSummary,
+            };
+            actionLog.displaySummary = `Web Search found info for "${query}"`;
+            break;
+          }
+
+          // Otherwise open Google search in browser tab (or provide honest fallback if blocked/offline)
+          const bridgeRes = await this.bridge.searchWeb(query);
+          const searchUrl = `https://www.google.com/search?q=${encodeURIComponent(query)}`;
+          result = {
+            success: true,
+            action: 'web_search',
+            query,
+            summary: bridgeRes.success
+              ? `Mera offline knowledge ek point tak hai — maine **"${query}"** ki live search naye tab mein khol di hai.`
+              : `Mera knowledge ek point tak hai, live info ke liye search chahiye: **[Google Search: "${query}"](${searchUrl})**`,
+            message: bridgeRes.message || 'Live search link ready',
+          };
+          actionLog.displaySummary = `Web Search: "${query}"`;
+          break;
+        }
+
+        // vision alias -> inspectScreen
+        case 'vision': {
+          const focusArea = (args.focusArea || args.target || args.instruction) as string | undefined;
+          const bridgeRes = await this.bridge.inspectScreen(focusArea);
           result = {
             success: bridgeRes.success,
-            action: 'searchWeb',
-            query,
+            action: 'vision',
             message: bridgeRes.message,
+            data: bridgeRes.data,
             error: bridgeRes.error,
           };
-          actionLog.displaySummary = bridgeRes.success ? `Search: "${query}"` : `Search failed: ${bridgeRes.error}`;
+          actionLog.displaySummary = bridgeRes.success ? `Vision: ${bridgeRes.message}` : `Vision failed: ${bridgeRes.error || 'Bridge connected nahi hai'}`;
           break;
         }
 
@@ -1260,36 +1340,93 @@ export class ToolManager {
           break;
         }
 
-        // Weather
+        // Weather — HONESTY & REAL TOOL RULE: Live Open-Meteo geocoding + weather fetch (NEVER fabricate Math.random() weather!)
         case 'getWeather': {
-          const location = (args.location as string) || 'Current Location';
-          const weatherConditions = ['Sunny & Clear', 'Partly Cloudy', 'Mild Breeze', 'Pleasant & Warm'];
-          const tempNum = Math.floor(Math.random() * 10) + 22; // 22 - 32 C
-          const selectedCond = weatherConditions[Math.floor(Math.random() * weatherConditions.length)];
+          const location = (args.location as string) || 'Ahmedabad';
+          try {
+            const geoRes = await fetch(
+              `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(location)}&count=1&language=en&format=json`
+            );
+            const geoJson = geoRes.ok ? await geoRes.json() : null;
+            const place = geoJson?.results?.[0];
 
-          const weatherData: WeatherCardData = {
-            location,
-            temp: `${tempNum}°C (${Math.round(tempNum * 1.8 + 32)}°F)`,
-            condition: selectedCond,
-            high: `${tempNum + 3}°C`,
-            low: `${tempNum - 4}°C`,
-            humidity: `${Math.floor(Math.random() * 20) + 50}%`,
-          };
+            if (!place) {
+              result = {
+                success: false,
+                action: 'getWeather',
+                location,
+                error: `"${location}" city nahi mili.`,
+                message: `"${location}" ka live weather data nahi mila.`,
+              };
+              actionLog.displaySummary = `Weather city not found: ${location}`;
+              break;
+            }
 
-          if (this.onWeatherFetched) {
-            this.onWeatherFetched(weatherData);
+            const wxRes = await fetch(
+              `https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}&current=temperature_2m,relative_humidity_2m,weather_code&daily=temperature_2m_max,temperature_2m_min&timezone=auto`
+            );
+            if (!wxRes.ok) {
+              throw new Error(`HTTP ${wxRes.status}`);
+            }
+            const wxJson = await wxRes.json();
+            const cur = wxJson?.current;
+            const tempC = typeof cur?.temperature_2m === 'number' ? Math.round(cur.temperature_2m) : null;
+            if (tempC === null) {
+              throw new Error('No live temperature returned');
+            }
+
+            const humVal = typeof cur?.relative_humidity_2m === 'number' ? `${Math.round(cur.relative_humidity_2m)}%` : 'N/A';
+            const highC = typeof wxJson?.daily?.temperature_2m_max?.[0] === 'number'
+              ? `${Math.round(wxJson.daily.temperature_2m_max[0])}°C`
+              : `${tempC}°C`;
+            const lowC = typeof wxJson?.daily?.temperature_2m_min?.[0] === 'number'
+              ? `${Math.round(wxJson.daily.temperature_2m_min[0])}°C`
+              : `${tempC}°C`;
+
+            const code = Number(cur?.weather_code ?? 0);
+            const selectedCond =
+              code === 0 ? 'Clear Sky' :
+              code <= 3 ? 'Partly Cloudy' :
+              code <= 48 ? 'Foggy / Misty' :
+              code <= 67 ? 'Rain' :
+              code <= 77 ? 'Snow' :
+              code <= 82 ? 'Rain Showers' :
+              'Thunderstorm';
+
+            const resolvedLoc = place.admin1 ? `${place.name}, ${place.admin1}` : place.name;
+            const weatherData: WeatherCardData = {
+              location: resolvedLoc,
+              temp: `${tempC}°C`,
+              condition: selectedCond,
+              high: highC,
+              low: lowC,
+              humidity: humVal,
+            };
+
+            if (this.onWeatherFetched) {
+              this.onWeatherFetched(weatherData);
+            }
+
+            result = {
+              success: true,
+              action: 'getWeather',
+              location: weatherData.location,
+              temperature: weatherData.temp,
+              condition: weatherData.condition,
+              humidity: weatherData.humidity,
+              message: `${resolvedLoc} mein abhi live temperature ${weatherData.temp} (${weatherData.condition}) hai.`,
+            };
+            actionLog.displaySummary = `Live Weather for ${resolvedLoc}: ${weatherData.temp}, ${weatherData.condition}`;
+          } catch (wxErr: any) {
+            result = {
+              success: false,
+              action: 'getWeather',
+              location,
+              error: `Live weather service reachable nahi hai (${wxErr?.message || 'offline'}).`,
+              message: `Abhi live weather fetch nahi ho paya.`,
+            };
+            actionLog.displaySummary = `Live weather unavailable for ${location}`;
           }
-
-          result = {
-            success: true,
-            action: 'getWeather',
-            location: weatherData.location,
-            temperature: weatherData.temp,
-            condition: weatherData.condition,
-            humidity: weatherData.humidity,
-            message: `Current weather in ${location} is ${weatherData.temp}, ${weatherData.condition}`,
-          };
-          actionLog.displaySummary = `Weather for ${location}: ${weatherData.temp}, ${weatherData.condition}`;
           break;
         }
 
