@@ -126,6 +126,13 @@ export class MemoryManager {
   }
 
   /**
+   * Synchronous zero-latency read of already-loaded memories (0ms — no microtask tick!)
+   */
+  public recallSync(): MemoryItem[] {
+    return Array.from(this.memories.values()).sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
+  /**
    * Recall / Search memories based on query or category
    */
   public async recall(query?: string, category?: string): Promise<MemoryItem[]> {

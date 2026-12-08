@@ -2318,12 +2318,14 @@ function detectLanguageStyle(text, preferred) {
   if (/[\u0900-\u097F]/.test(text)) return "hindi";
   const hinglishMarkers = /\b(kya|kaise|kaisi|kaisa|kese|kyu|kyun|kab|kahan|kaun|kon|mujhe|batao|samjhao|karo|kar|banao|likho|hai|hain|he|ho|hoon|hu|nahi|ni|acha|accha|tum|tumhe|tumhara|apna|khudka|sub|sab|jese|jaise|bat|baat|kholo|chalao|sunao|yaar|bhai|dost|kal|aaj|abhi|baje|uthana|jagana|yaad|pasand|rehta|kaam|chahiye|dikhao|bhejo|lagao)\b/i;
   if (hinglishMarkers.test(text)) return "hinglish";
+  if (/^(?:hi+|hy+|hyy+|hii+|hey+|heyy+|hlw+|hlo+|hello+|yo+|thanks|thank you|bye|ok|okay|yes|no|sure|cool|nice)(?:\s+(?:ritu|reetu|ji|yaar|dost))?[!.?\s]*$/i.test(
+    text.trim()
+  )) {
+    return "hinglish";
+  }
   const englishWords = text.match(/\b[A-Za-z]{2,}\b/g) || [];
   if (englishWords.length >= 2) {
     return "english";
-  }
-  if (/^(?:hi|hey|hello|thanks|thank you|bye|ok|okay|yes|no|sure|cool|nice)[!.?\s]*$/i.test(text.trim())) {
-    return "hinglish";
   }
   return "hinglish";
 }
@@ -3004,7 +3006,7 @@ Ab aap jab bhi mujhse **${taughtRes.skill.trigger}** bolenge/puchengi, main tura
       };
     }
   }
-  if (/^(?:hi+|hy+|hey+|heyy+|hlw|hlo|hello+|hola|yo|sup|namaste|namaskar|kem cho|good morning|gm|good evening|good afternoon|assalamualaikum|ram ram|jai shri krishna|radhe radhe)(?:\s+(?:ritu|ji|yaar|dost|bro))?[\s!?.]*$/i.test(
+  if (/^(?:hi+|hy+|hyy+|hii+|hey+|heyy+|hlw+|hlo+|hello+|hola|yo+|sup|oi|sun|suno|namaste|namaskar|kem cho|good morning|gm|good evening|good afternoon|assalamualaikum|salam|ram ram|jai shri krishna|radhe radhe)(?:\s+(?:ritu|reetu|ji|yaar|dost|bro|buddy))?[\s!?.]*$/i.test(
     lower
   )) {
     const greet = composeDynamicGreeting(userName, langStyle);
@@ -3788,6 +3790,8 @@ var SovereignVoiceEngine = class _SovereignVoiceEngine {
     }
     if (!fs2.existsSync(venvPy) || !fs2.existsSync(workerScript) || !fs2.existsSync(fullModelPath)) {
       console.log("[Ritu Sovereign Voice] Using Pure Node WASM Kokoro-82M + eSpeak-NG Hindi Engine");
+      this.ensureWasmLoaded().catch(() => {
+      });
       return;
     }
     try {
@@ -3840,16 +3844,19 @@ var SovereignVoiceEngine = class _SovereignVoiceEngine {
   }
   async prewarmCommonGreetings() {
     const warmPhrases = [
-      "Haan ji! Main Ritu hoon, aapki personal assistant. Boliye kya kaam hai?",
-      "Hii! Boliye na, aaj kya baat karni hai?",
-      "Hey! Main sun rahi hoon, batao kya help karoon aaj?",
-      "Namaste! Kaisa ja raha hai aapka din? Bolo kya kaam hai!",
-      "Hello ji! Aap aaye toh maza aa gaya, batao aaj kya explore karein?",
-      "Hey! Main bilkul ready hoon! Coding, padhai, ya chill baatein, kya karein?",
-      "Hii! Bolo bolo, dimaag mein kya chal raha hai aaj?",
-      "Okay! Jab bhi zaroorat ho bas aawaz de dena, main yahin hoon!",
-      "Done ji! Aur batao ab aage kya karein?",
-      "Main ekdum mast aur full energy mein hoon! Aap batao, aap kaise ho?"
+      "Hey! Main Ritu hoon \u2014 bolo abhi kya kaam hai?",
+      "Hey! Bolo abhi kya kaam hai?",
+      "Hii! Main sun rahi hoon, batao kya help karoon?",
+      "Namaste! Kaisa chal raha hai din? Bolo kya karna hai.",
+      "Hello! Ready hoon, batao kya niptana hai aaj?",
+      "Hey! What's on your mind?",
+      "Hi! Ready when you are, what do we need to get done?",
+      "Done! Kuch aur kaam ho toh seedha bol dena.",
+      "Got it! Main yahin standby pe hoon.",
+      "Theek hai! Jab zaroorat ho aawaz de dena.",
+      "Main ekdum badhiya hoon! Aap batao, kaisa chal raha hai sab?",
+      "Mujhe Azhar ne banaya hai. Main Ritu Sovereign OS mein aapki personal assistant hoon.",
+      "Main Ritu hoon, aapki personal assistant, aur mujhe Azhar ne banaya hai. Bolo abhi kya kaam karna hai?"
     ];
     for (const p of warmPhrases) {
       try {

@@ -185,6 +185,8 @@ class SovereignVoiceEngine {
 
     if (!fs.existsSync(venvPy) || !fs.existsSync(workerScript) || !fs.existsSync(fullModelPath)) {
       console.log('[Ritu Sovereign Voice] Using Pure Node WASM Kokoro-82M + eSpeak-NG Hindi Engine');
+      // Kick off non-blocking WASM session initialization immediately when serverless module loads!
+      this.ensureWasmLoaded().catch(() => {});
       return;
     }
 
@@ -242,16 +244,19 @@ class SovereignVoiceEngine {
 
   private async prewarmCommonGreetings(): Promise<void> {
     const warmPhrases = [
-      'Haan ji! Main Ritu hoon, aapki personal assistant. Boliye kya kaam hai?',
-      'Hii! Boliye na, aaj kya baat karni hai?',
-      'Hey! Main sun rahi hoon, batao kya help karoon aaj?',
-      'Namaste! Kaisa ja raha hai aapka din? Bolo kya kaam hai!',
-      'Hello ji! Aap aaye toh maza aa gaya, batao aaj kya explore karein?',
-      'Hey! Main bilkul ready hoon! Coding, padhai, ya chill baatein, kya karein?',
-      'Hii! Bolo bolo, dimaag mein kya chal raha hai aaj?',
-      'Okay! Jab bhi zaroorat ho bas aawaz de dena, main yahin hoon!',
-      'Done ji! Aur batao ab aage kya karein?',
-      'Main ekdum mast aur full energy mein hoon! Aap batao, aap kaise ho?',
+      'Hey! Main Ritu hoon — bolo abhi kya kaam hai?',
+      'Hey! Bolo abhi kya kaam hai?',
+      'Hii! Main sun rahi hoon, batao kya help karoon?',
+      'Namaste! Kaisa chal raha hai din? Bolo kya karna hai.',
+      'Hello! Ready hoon, batao kya niptana hai aaj?',
+      'Hey! What\'s on your mind?',
+      'Hi! Ready when you are, what do we need to get done?',
+      'Done! Kuch aur kaam ho toh seedha bol dena.',
+      'Got it! Main yahin standby pe hoon.',
+      'Theek hai! Jab zaroorat ho aawaz de dena.',
+      'Main ekdum badhiya hoon! Aap batao, kaisa chal raha hai sab?',
+      'Mujhe Azhar ne banaya hai. Main Ritu Sovereign OS mein aapki personal assistant hoon.',
+      'Main Ritu hoon, aapki personal assistant, aur mujhe Azhar ne banaya hai. Bolo abhi kya kaam karna hai?',
     ];
     for (const p of warmPhrases) {
       try {

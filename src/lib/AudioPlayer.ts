@@ -96,10 +96,9 @@ export class AudioPlayer {
 
       const currentTime = this.audioCtx.currentTime;
 
-      // Jitter buffering: When starting from an idle/empty state, add a small 80ms offset
-      // to ensure consecutive incoming chunks are scheduled seamlessly before the first one ends.
+      // Ultra-low latency scheduling (15ms safety margin instead of 80ms!)
       if (this.nextStartTime < currentTime) {
-        this.nextStartTime = currentTime + 0.08;
+        this.nextStartTime = currentTime + 0.015;
       }
 
       const scheduledStart = this.nextStartTime;
@@ -116,6 +115,56 @@ export class AudioPlayer {
       };
     } catch (err) {
       console.error('[AudioPlayer] chunk playback error:', err);
+    }
+  }
+
+  /**
+   * Direct zero-copy 24kHz PCM16 playback from ArrayBuffer (skips Base64 encode/decode overhead!)
+   */
+  public async playWavArrayBuffer(wavArrayBuffer: ArrayBuffer): Promise<number> {
+    await this.init();
+    if (!this.audioCtx || !this.analyserNode || wavArrayBuffer.byteLength <= 44) return 0;
+
+    try {
+      const pcmByteLength = wavArrayBuffer.byteLength - 44;
+      const numSamples = Math.floor(pcmByteLength / 2);
+      if (numSamples <= 0) return 0;
+
+      const dataView = new DataView(wavArrayBuffer, 44, numSamples * 2);
+      const float32Array = new Float32Array(numSamples);
+      for (let i = 0; i < numSamples; i++) {
+        const int16 = dataView.getInt16(i * 2, true);
+        float32Array[i] = int16 < 0 ? int16 / 32768 : int16 / 32767;
+      }
+
+      const buffer = this.audioCtx.createBuffer(1, numSamples, 24000);
+      buffer.getChannelData(0).set(float32Array);
+
+      const source = this.audioCtx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(this.analyserNode);
+
+      const currentTime = this.audioCtx.currentTime;
+      if (this.nextStartTime < currentTime) {
+        this.nextStartTime = currentTime + 0.015;
+      }
+
+      source.start(this.nextStartTime);
+      this.nextStartTime += buffer.duration;
+      this.scheduledEndTime = this.nextStartTime;
+
+      this.activeSources.add(source);
+      this.updatePlayingState(true);
+
+      source.onended = () => {
+        this.activeSources.delete(source);
+        this.checkQueueDrained();
+      };
+
+      return buffer.duration * 1000;
+    } catch (err) {
+      console.error('[AudioPlayer] direct WAV playback error:', err);
+      return 0;
     }
   }
 

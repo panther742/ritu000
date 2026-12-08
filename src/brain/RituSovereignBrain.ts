@@ -163,13 +163,18 @@ function detectLanguageStyle(
 
   if (hinglishMarkers.test(text)) return 'hinglish';
 
+  if (
+    /^(?:hi+|hy+|hyy+|hii+|hey+|heyy+|hlw+|hlo+|hello+|yo+|thanks|thank you|bye|ok|okay|yes|no|sure|cool|nice)(?:\s+(?:ritu|reetu|ji|yaar|dost))?[!.?\s]*$/i.test(
+      text.trim()
+    )
+  ) {
+    return 'hinglish';
+  }
+
   // If the sentence uses English words (>= 2 alphabetic words with zero Hinglish markers), reply in clean English!
   const englishWords = text.match(/\b[A-Za-z]{2,}\b/g) || [];
   if (englishWords.length >= 2) {
     return 'english';
-  }
-  if (/^(?:hi|hey|hello|thanks|thank you|bye|ok|okay|yes|no|sure|cool|nice)[!.?\s]*$/i.test(text.trim())) {
-    return 'hinglish';
   }
   return 'hinglish';
 }
@@ -939,7 +944,7 @@ export function runRituSovereignBrain(req: BrainRequest): BrainResponse {
 
   // Step 2: Dynamic Non-Repetitive Conversational Replies (Mirrors User Language!)
   if (
-    /^(?:hi+|hy+|hey+|heyy+|hlw|hlo|hello+|hola|yo|sup|namaste|namaskar|kem cho|good morning|gm|good evening|good afternoon|assalamualaikum|ram ram|jai shri krishna|radhe radhe)(?:\s+(?:ritu|ji|yaar|dost|bro))?[\s!?.]*$/i.test(
+    /^(?:hi+|hy+|hyy+|hii+|hey+|heyy+|hlw+|hlo+|hello+|hola|yo+|sup|oi|sun|suno|namaste|namaskar|kem cho|good morning|gm|good evening|good afternoon|assalamualaikum|salam|ram ram|jai shri krishna|radhe radhe)(?:\s+(?:ritu|reetu|ji|yaar|dost|bro|buddy))?[\s!?.]*$/i.test(
       lower
     )
   ) {
