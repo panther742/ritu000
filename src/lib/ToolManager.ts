@@ -1072,9 +1072,13 @@ export class ToolManager {
 
           try {
             // 1. Try DuckDuckGo Instant Answer JSON API (CORS-enabled, zero auth)
+            const ddgCtrl = new AbortController();
+            const ddgTimer = setTimeout(() => ddgCtrl.abort(), 1400);
             const ddgRes = await fetch(
-              `https://api.duckduckgo.com/?q=${encodeURIComponent(query)}&format=json&no_html=1&skip_disambig=1`
+              `https://api.duckduckgo.com/?q=${encodeURIComponent(query)}&format=json&no_html=1&skip_disambig=1`,
+              { signal: ddgCtrl.signal }
             );
+            clearTimeout(ddgTimer);
             if (ddgRes.ok) {
               const ddg = await ddgRes.json();
               if (ddg?.AbstractText && String(ddg.AbstractText).trim().length > 20) {
@@ -1092,16 +1096,24 @@ export class ToolManager {
                 .replace(/\b(who is|what is|kaun hai|abhi kaun hai|tell me about|latest|current)\b/gi, '')
                 .trim();
               if (cleanWikiQ.length >= 2) {
+                const wikiCtrl = new AbortController();
+                const wikiTimer = setTimeout(() => wikiCtrl.abort(), 1400);
                 const searchRes = await fetch(
-                  `https://en.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(cleanWikiQ)}&limit=1&namespace=0&format=json&origin=*`
+                  `https://en.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(cleanWikiQ)}&limit=1&namespace=0&format=json&origin=*`,
+                  { signal: wikiCtrl.signal }
                 );
+                clearTimeout(wikiTimer);
                 if (searchRes.ok) {
                   const openData = await searchRes.json();
                   const topTitle = openData?.[1]?.[0];
                   if (topTitle) {
+                    const sumCtrl = new AbortController();
+                    const sumTimer = setTimeout(() => sumCtrl.abort(), 1400);
                     const sumRes = await fetch(
-                      `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(topTitle)}`
+                      `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(topTitle)}`,
+                      { signal: sumCtrl.signal }
                     );
+                    clearTimeout(sumTimer);
                     if (sumRes.ok) {
                       const sumJson = await sumRes.json();
                       if (sumJson?.extract) {

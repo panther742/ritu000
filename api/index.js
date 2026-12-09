@@ -3686,23 +3686,13 @@ function cleanTextForRealVoice(raw) {
 function splitIntoSpeechSentences(text) {
   const cleaned = cleanTextForRealVoice(text);
   if (!cleaned) return [];
-  const bounded = cleaned.length > 420 ? cleaned.slice(0, 420) : cleaned;
-  if (bounded.length <= 320) {
-    return [bounded];
+  const bounded = cleaned.length > 175 ? cleaned.slice(0, 175) : cleaned;
+  if (cleaned.length > 175) {
+    const bIdx = Math.max(bounded.lastIndexOf(". "), bounded.lastIndexOf("! "), bounded.lastIndexOf("? "));
+    const crisp = bIdx > 45 ? bounded.slice(0, bIdx + 1) : bounded.trim();
+    return [crisp];
   }
-  const rawParts = bounded.split(/(?<=[.!?।])\s+/).map((s) => s.trim()).filter((s) => s.length > 0);
-  const chunks = [];
-  let current = "";
-  for (const part of rawParts) {
-    if ((current + " " + part).trim().length <= 290) {
-      current = (current ? current + " " : "") + part;
-    } else {
-      if (current) chunks.push(current);
-      current = part.slice(0, 290);
-    }
-  }
-  if (current) chunks.push(current);
-  return chunks.length > 0 ? chunks : [bounded.slice(0, 290)];
+  return [bounded];
 }
 function encodeWavFromFloat32(samples, sampleRate = 24e3) {
   const numBytes = samples.length * 2;

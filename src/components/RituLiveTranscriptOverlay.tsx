@@ -74,14 +74,14 @@ export const RituLiveTranscriptOverlay: React.FC<RituLiveTranscriptOverlayProps>
     <div
       id="ritu-live-subtitle-overlay"
       aria-label="Live Voice Transcript"
-      className={`fixed bottom-24 sm:bottom-28 right-4 sm:right-8 md:right-10 z-20 max-w-[340px] sm:max-w-[400px] w-[90vw] pointer-events-none transition-all duration-700 ease-out ${
-        isVisible ? 'opacity-100 translate-y-0 scale-100' : 'opacity-0 translate-y-3 scale-95'
+      className={`fixed bottom-24 sm:bottom-28 right-4 sm:right-8 md:right-10 z-20 max-w-[340px] sm:max-w-[400px] w-[90vw] pointer-events-none transition-all duration-100 ease-out ${
+        isVisible ? 'opacity-100 translate-y-0 scale-100' : 'opacity-0 translate-y-2 scale-95'
       }`}
     >
       <div className="flex flex-col items-end gap-1.5 font-sans">
         {/* Optional User Speech Line (very small subtle temporary line above Ritu's text) */}
         {activeUserMessage && activeUserMessage.text && (
-          <div className="animate-in fade-in slide-in-from-bottom-1 duration-300">
+          <div>
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/40 backdrop-blur-md border border-white/5 text-[11px] text-white/70 shadow-sm">
               <span className="text-violet-300 font-semibold text-[10px]">You:</span>
               <span className="truncate max-w-[240px]">{activeUserMessage.text}</span>
@@ -89,9 +89,9 @@ export const RituLiveTranscriptOverlay: React.FC<RituLiveTranscriptOverlayProps>
           </div>
         )}
 
-        {/* Real-time Ritu Spoken Text (Cinematic Floating Subtitle Style) */}
+        {/* Real-time Ritu Spoken Text (Instant Subtitle Style) */}
         {activeRituMessage && (activeRituMessage.text || isRituSpeakingLive) && (
-          <div className="animate-in fade-in slide-in-from-bottom-2 duration-300 w-full flex justify-end">
+          <div className="w-full flex justify-end">
             <div className="max-w-full px-4 py-2.5 rounded-2xl bg-zinc-950/70 backdrop-blur-xl border border-white/10 shadow-2xl shadow-black/60 text-white/95 text-xs sm:text-[13px] leading-relaxed">
               <div className="flex items-center gap-2 mb-1">
                 {/* Ritu Identity Tag */}

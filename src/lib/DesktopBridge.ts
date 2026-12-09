@@ -507,28 +507,39 @@ export class DesktopBridge {
       });
     }
 
-    // 3. HTTP REST Bridge Fallback (Port 49216)
-    try {
-      const res = await fetch('http://127.0.0.1:49216/api/action', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, params }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        const duration = Date.now() - startTime;
-        const result: DesktopBridgeResponse = {
-          success: data.success ?? true,
-          action,
-          message: data.message,
-          error: data.error,
-          data: data.data,
-          verified: data.verified,
-        };
-        this.addLogEntry(action, result.success, result.message, result.error, duration);
-        return result;
-      }
-    } catch {}
+    // 3. HTTP REST Bridge Fallback (Port 49216) — ONLY probe local loopback on localhost, and cap timeout at 350ms so web commands NEVER hang!
+    const isRemoteCloudWeb =
+      typeof window !== 'undefined' &&
+      window.location.hostname !== 'localhost' &&
+      window.location.hostname !== '127.0.0.1';
+
+    if (!isRemoteCloudWeb) {
+      try {
+        const ctrl = new AbortController();
+        const tId = setTimeout(() => ctrl.abort(), 350);
+        const res = await fetch('http://127.0.0.1:49216/api/action', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action, params }),
+          signal: ctrl.signal,
+        });
+        clearTimeout(tId);
+        if (res.ok) {
+          const data = await res.json();
+          const duration = Date.now() - startTime;
+          const result: DesktopBridgeResponse = {
+            success: data.success ?? true,
+            action,
+            message: data.message,
+            error: data.error,
+            data: data.data,
+            verified: data.verified,
+          };
+          this.addLogEntry(action, result.success, result.message, result.error, duration);
+          return result;
+        }
+      } catch {}
+    }
 
     // Disconnected
     const disconnectedResult = {
@@ -800,9 +811,12 @@ export class DesktopBridge {
     let finalPlayUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`;
     let songTitle = rawSong || query;
 
-    // Fetch top matching YouTube video URL from server helper
+    // Fetch top matching YouTube video URL from server helper (fast 700ms timeout so opening YouTube is instant!)
     try {
-      const resp = await fetch(`/api/youtube/search?q=${encodeURIComponent(query)}`);
+      const ctrl = new AbortController();
+      const tId = setTimeout(() => ctrl.abort(), 700);
+      const resp = await fetch(`/api/youtube/search?q=${encodeURIComponent(query)}`, { signal: ctrl.signal });
+      clearTimeout(tId);
       if (resp.ok) {
         const data = await resp.json();
         if (data.url) {
@@ -811,7 +825,7 @@ export class DesktopBridge {
         }
       }
     } catch {
-      // Use standard search query URL
+      // Use standard search query URL immediately
     }
 
     if (this.isDesktopMode()) {

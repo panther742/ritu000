@@ -13,6 +13,9 @@ import {
   generateSovereignToolConfirmation,
   toSpokenSummary,
 } from '../brain/RituSovereignBrain';
+import instantVoiceManifestRaw from '../brain/instantVoiceManifest.json';
+
+const INSTANT_VOICE_MANIFEST = instantVoiceManifestRaw as Record<string, string>;
 import {
   AudioLevels,
   ConversationMessage,
@@ -42,6 +45,8 @@ export class LiveSession {
   private conversationHistory: ConversationMessage[] = [];
   private currentRituMessageId: string | null = null;
   private currentPendingUserText: string = '';
+  private sttSilenceTimer: any = null;
+  private lastDispatchedSttText: string = '';
   private speechRecognition: any = null;
   private errorMessage: string | null = null;
   private isMicAvailable: boolean = true;
@@ -179,38 +184,38 @@ export class LiveSession {
   }
 
   /**
-   * Silently pre-warms `/api/tts` on app load so Vercel serverless + Kokoro-82M WASM
-   * are ALREADY hot before the user types "hy" — eliminating any cold-start delay!
+   * 1. Instantly preloads top static CDN `/voice-clips/*.wav` into RAM (~20ms CDN edge fetch, ZERO serverless compute!)
+   * 2. Sends 1 tiny background ping to `/api/health?verifyVoice=1` so the serverless Kokoro-82M WASM function
+   *    is ALSO warm for any custom dynamic sentences later!
    */
   private warmServerVoiceEngine(): void {
     if (typeof window === 'undefined') return;
     setTimeout(async () => {
-      const quickGreetingSpoken = [
+      const topStaticPhrases = [
         'Hey! Main Ritu hoon — bolo abhi kya kaam hai?',
         'Hey! Bolo abhi kya kaam hai?',
         'Hii! Main sun rahi hoon, batao kya help karoon?',
         'Namaste! Kaisa chal raha hai din? Bolo kya karna hai.',
         'Hello! Ready hoon, batao kya niptana hai aaj?',
       ];
-      for (const phrase of quickGreetingSpoken) {
-        try {
-          const voiceName = this.selectedVoice || 'RituCute15';
-          const voiceKey = `${voiceName}:${phrase}`;
-          if (this.clientTtsCache.has(voiceKey)) continue;
-          const res = await fetch('/api/tts', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ text: phrase, voice: voiceName }),
-          });
-          if (res.ok) {
-            const buf = await res.arrayBuffer();
-            if (buf.byteLength > 44) {
-              this.clientTtsCache.set(voiceKey, buf);
+      await Promise.all(
+        topStaticPhrases.map(async (phrase) => {
+          const cdnUrl = INSTANT_VOICE_MANIFEST[phrase];
+          if (!cdnUrl) return;
+          try {
+            const res = await fetch(cdnUrl);
+            if (res.ok) {
+              const buf = await res.arrayBuffer();
+              if (buf.byteLength > 44) {
+                this.clientTtsCache.set(`RituCute15:${phrase}`, buf);
+              }
             }
-          }
-        } catch {}
-      }
-    }, 100);
+          } catch {}
+        })
+      );
+      // Warm serverless Kokoro-82M WASM in background for dynamic replies without blocking UI
+      fetch('/api/health?verifyVoice=1').catch(() => {});
+    }, 50);
   }
 
   /**
@@ -228,6 +233,11 @@ export class LiveSession {
       this.speechRecognition.lang = 'en-IN';
 
       this.speechRecognition.onresult = (event: any) => {
+        if (this.sttSilenceTimer) {
+          clearTimeout(this.sttSilenceTimer);
+          this.sttSilenceTimer = null;
+        }
+
         let interimTranscript = '';
         let finalTranscript = '';
         for (let i = event.resultIndex; i < event.results.length; ++i) {
@@ -238,13 +248,35 @@ export class LiveSession {
             interimTranscript += piece;
           }
         }
-        if (interimTranscript.trim()) {
-          this.currentPendingUserText = interimTranscript.trim();
-        }
+
         if (finalTranscript.trim()) {
           const spokenText = finalTranscript.trim();
           this.currentPendingUserText = '';
-          this.sendTextMessage(spokenText, true);
+          if (spokenText.toLowerCase() !== this.lastDispatchedSttText.toLowerCase()) {
+            this.lastDispatchedSttText = spokenText;
+            setTimeout(() => {
+              this.lastDispatchedSttText = '';
+            }, 1800);
+            this.sendTextMessage(spokenText, true);
+          }
+          return;
+        }
+
+        if (interimTranscript.trim()) {
+          const pending = interimTranscript.trim();
+          this.currentPendingUserText = pending;
+          // Fast-trigger STT after 420ms of silence instead of waiting 2.5s for browser `isFinal`!
+          this.sttSilenceTimer = setTimeout(() => {
+            const readyText = this.currentPendingUserText.trim();
+            if (readyText && readyText.toLowerCase() !== this.lastDispatchedSttText.toLowerCase()) {
+              this.currentPendingUserText = '';
+              this.lastDispatchedSttText = readyText;
+              setTimeout(() => {
+                this.lastDispatchedSttText = '';
+              }, 1800);
+              this.sendTextMessage(readyText, true);
+            }
+          }, 420);
         }
       };
 
@@ -720,8 +752,8 @@ export class LiveSession {
   }
 
   /**
-   * Instant display for short conversational turns ("hy", greetings, short answers)
-   * and ultra-fast 4ms streaming for longer multi-line replies
+   * 100% INSTANT message rendering — zero artificial typing delay so EVERY answer
+   * (short or long) appears on screen in <1ms the moment the user hits Enter or finishes speaking!
    */
   private async streamCompletedRituMessage(
     fullText: string,
@@ -729,52 +761,7 @@ export class LiveSession {
     reasoningSteps?: string[],
     suggestedFollowUps?: string[]
   ): Promise<void> {
-    this.finalizeRituTurn();
-
-    // Short replies (<= 200 chars): show 100% INSTANTLY on the exact same frame (0ms delay!)
-    if (fullText.length <= 200) {
-      this.addCompletedRituMessage(fullText, toolActionSummary, reasoningSteps, suggestedFollowUps);
-      return;
-    }
-
-    const msgId = 'msg_ritu_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4);
-    const initialMsg: ConversationMessage = {
-      id: msgId,
-      sender: 'ritu',
-      text: '',
-      timestamp: Date.now(),
-      isStreaming: true,
-      status: 'speaking',
-      toolActionSummary: toolActionSummary || this.activeToolAction?.displaySummary,
-      reasoningSteps,
-      suggestedFollowUps,
-    };
-
-    this.currentRituMessageId = msgId;
-    this.conversationHistory = [...this.conversationHistory, initialMsg];
-    this.notifyConversationChange();
-
-    const tokens = fullText.split(/(\s+)/);
-    const stepSize = Math.max(6, Math.ceil(tokens.length / 14));
-    let built = '';
-
-    for (let i = 0; i < tokens.length; i += stepSize) {
-      built += tokens.slice(i, i + stepSize).join('');
-      const currentBuilt = built;
-      this.conversationHistory = this.conversationHistory.map((m) =>
-        m.id === msgId ? { ...m, text: currentBuilt, isStreaming: i + stepSize < tokens.length } : m
-      );
-      this.notifyConversationChange();
-      await new Promise((r) => setTimeout(r, 6));
-    }
-
-    this.currentRituMessageId = null;
-    this.conversationHistory = this.conversationHistory.map((m) =>
-      m.id === msgId
-        ? { ...m, text: fullText, isStreaming: false, status: 'completed' }
-        : m
-    );
-    this.notifyConversationChange();
+    this.addCompletedRituMessage(fullText, toolActionSummary, reasoningSteps, suggestedFollowUps);
   }
 
   /**
@@ -830,8 +817,10 @@ export class LiveSession {
   }
 
   /**
-   * Speaks EVERY response through Ritu's 24kHz ONNX Neural Voice Engine (`/api/tts`)
-   * with Client-Side WAV ArrayBuffer LRU Cache + Zero-Copy WebAudio playback!
+   * Speaks EVERY response through Ritu's 24kHz Kokoro-82M `hf_alpha` Neural Voice:
+   * 1. Browser RAM Cache (0ms)
+   * 2. Static CDN `/voice-clips/*.wav` (~25ms edge CDN fetch — ZERO serverless cold start!)
+   * 3. Dynamic `/api/tts` Kokoro-82M WASM synthesis
    */
   private speakTextResponse(text: string, onEndCallback?: () => void, _unusedAudioUrl?: string): void {
     if (typeof window === 'undefined') {
@@ -843,16 +832,32 @@ export class LiveSession {
 
     const runNeuralVoice = async () => {
       try {
+        const trimmed = text.trim();
         const voiceName = this.selectedVoice || 'RituCute15';
-        const cacheKey = `${voiceName}:${text.trim()}`;
+        const cacheKey = `${voiceName}:${trimmed}`;
         let wavArrayBuffer = this.clientTtsCache.get(cacheKey);
 
+        // Fast Path 2: Pre-synthesized static CDN clip (exact Kokoro-82M `hf_alpha` WAV, 0ms serverless wait!)
+        if (!wavArrayBuffer && voiceName === 'RituCute15' && INSTANT_VOICE_MANIFEST[trimmed]) {
+          try {
+            const cdnRes = await fetch(INSTANT_VOICE_MANIFEST[trimmed]);
+            if (cdnRes.ok) {
+              const cdnBuf = await cdnRes.arrayBuffer();
+              if (cdnBuf.byteLength > 44) {
+                wavArrayBuffer = cdnBuf;
+                this.clientTtsCache.set(cacheKey, cdnBuf);
+              }
+            }
+          } catch {}
+        }
+
+        // Path 3: Dynamic `/api/tts` Kokoro-82M synthesis
         if (!wavArrayBuffer) {
           const res = await fetch('/api/tts', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              text,
+              text: trimmed,
               voice: voiceName,
             }),
           });
@@ -866,8 +871,7 @@ export class LiveSession {
             throw new Error('Empty WAV buffer');
           }
 
-          // Cache in browser RAM (up to 40 phrases) for 0ms instant replay!
-          if (this.clientTtsCache.size >= 40) {
+          if (this.clientTtsCache.size >= 60) {
             const oldestKey = this.clientTtsCache.keys().next().value;
             if (oldestKey) this.clientTtsCache.delete(oldestKey);
           }
