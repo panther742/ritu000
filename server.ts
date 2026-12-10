@@ -166,14 +166,15 @@ async function startServer() {
   // Ensures EVERY single word Ritu speaks across the entire AI uses the EXACT SAME Cute 15yo Girl voice!
   app.post('/api/tts', async (req, res) => {
     try {
-      const { text, voice } = req.body || {};
+      const { text } = req.body || {};
       if (!text || typeof text !== 'string' || !text.trim()) {
         return res.status(400).json({ error: 'Text is required for TTS' });
       }
-      const wavBuf = await rituVoiceEngine.synthesizeWavBuffer(text.trim(), voice || 'RituCute15');
+      const wavBuf = await rituVoiceEngine.synthesizeWavBuffer(text.trim(), 'RituCute15');
       res.setHeader('Content-Type', 'audio/wav');
       res.setHeader('Content-Length', String(wavBuf.length));
-      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      res.setHeader('X-Ritu-Voice-Engine', 'kokoro-82m-hf-alpha-locked');
       return res.send(wavBuf);
     } catch (err: any) {
       console.error('[Ritu Sovereign TTS Error]', err?.message || err);
@@ -184,13 +185,14 @@ async function startServer() {
   app.get('/api/tts', async (req, res) => {
     try {
       const text = String(req.query.text || '').trim();
-      const voice = String(req.query.voice || 'RituCute15');
       if (!text) {
         return res.status(400).json({ error: 'Text query is required' });
       }
-      const wavBuf = await rituVoiceEngine.synthesizeWavBuffer(text, voice);
+      const wavBuf = await rituVoiceEngine.synthesizeWavBuffer(text, 'RituCute15');
       res.setHeader('Content-Type', 'audio/wav');
       res.setHeader('Content-Length', String(wavBuf.length));
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      res.setHeader('X-Ritu-Voice-Engine', 'kokoro-82m-hf-alpha-locked');
       return res.send(wavBuf);
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || 'Local Neural TTS synthesis error' });

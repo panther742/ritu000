@@ -294,36 +294,25 @@ class SovereignVoiceEngine {
     await this.wasmInitPromise;
   }
 
+  /**
+   * PERMANENTLY LOCKED SIGNATURE VOICE (`hf_alpha` @ 0.97x):
+   * Always returns the exact same Indian Female `hf_alpha` speaker embedding across Hindi, Hinglish, AND English
+   * so Ritu's voice NEVER changes or switches to another speaker!
+   */
   private getWasmVoiceProfile(
-    voiceId: string,
-    lang: 'hi' | 'en-us'
+    _voiceId: string,
+    _lang: 'hi' | 'en-us'
   ): { speakerTable: Float32Array; speed: number } {
     const hfAlpha = this.speakerEmbeddings.get('hf_alpha')!;
-    const hfBeta = this.speakerEmbeddings.get('hf_beta') || hfAlpha;
-    const afHeart = this.speakerEmbeddings.get('af_heart') || hfAlpha;
-    const hmOmega = this.speakerEmbeddings.get('hm_omega') || hfAlpha;
-    const amFenrir = this.speakerEmbeddings.get('am_fenrir') || hfAlpha;
-
-    const map: Record<string, { tbl: Float32Array; speed: number }> = {
-      RituCute15: { tbl: lang === 'en-us' ? afHeart : hfAlpha, speed: 0.97 },
-      Aoede: { tbl: hfBeta, speed: 0.96 },
-      Kore: { tbl: hfAlpha, speed: 1.0 },
-      Zephyr: { tbl: afHeart, speed: 0.98 },
-      Puck: { tbl: hmOmega, speed: 0.98 },
-      Charon: { tbl: amFenrir, speed: 0.95 },
-      Fenrir: { tbl: amFenrir, speed: 0.98 },
-    };
-
-    const picked = map[voiceId] || map.RituCute15;
-    return { speakerTable: picked.tbl, speed: picked.speed };
+    return { speakerTable: hfAlpha, speed: 0.97 };
   }
 
   private async synthesizeChunkInternal(
     sentence: string,
-    voiceId: string,
+    _voiceId: string,
     format: 'wav' | 'pcm'
   ): Promise<string> {
-    const cacheKey = `${voiceId}:${sentence}`;
+    const cacheKey = `RituCute15:${sentence}`;
     const cached = this.audioCache.get(cacheKey);
     if (cached) {
       return format === 'pcm' ? cached.pcmBase64 : cached.wavBase64;
@@ -356,7 +345,7 @@ class SovereignVoiceEngine {
           JSON.stringify({
             id: reqId,
             text: sentence,
-            voiceId: voiceId || 'RituCute15',
+            voiceId: 'RituCute15',
             format: 'wav',
           }) + '\n'
         );
@@ -395,7 +384,7 @@ class SovereignVoiceEngine {
     }
 
     const inputIds = BigInt64Array.from([0n, ...innerIds.map((id) => BigInt(id)), 0n]);
-    const { speakerTable, speed } = this.getWasmVoiceProfile(voiceId || 'RituCute15', lang);
+    const { speakerTable, speed } = this.getWasmVoiceProfile('RituCute15', lang);
     const styleIdx = Math.min(innerIds.length, 509);
     const styleVec = speakerTable.slice(styleIdx * 256, (styleIdx + 1) * 256);
 

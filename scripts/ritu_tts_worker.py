@@ -1017,18 +1017,21 @@ def main():
     kokoro = Kokoro.from_session(sess, voices_path)
     v = kokoro.voices
 
-    # Pure, clear, relaxed 0.96x-0.98x human pace so EVERY syllable & word is spoken clearly!
+    # PERMANENT LOCKED RITU SIGNATURE VOICE:
+    # Always uses exact Kokoro-82M `hf_alpha` speaker embedding at 0.97x across ALL languages (Hindi, Hinglish, English)
+    # so Ritu's voice NEVER changes mid-conversation or across prompts!
+    locked_ritu_voice = (v["hf_alpha"], 0.97)
     voice_profiles = {
-        "RituCute15": (v["hf_alpha"], 0.97),
-        "Aoede": (v["hf_beta"], 0.96),
-        "Kore": (v["hf_alpha"], 1.0),
-        "Zephyr": (v["af_heart"], 0.98),
-        "Puck": (v["hm_omega"] if "hm_omega" in v else v["am_puck"], 0.98),
-        "Charon": (v["am_fenrir"], 0.95),
-        "Fenrir": (v["am_fenrir"], 0.98),
+        "RituCute15": locked_ritu_voice,
+        "Aoede": locked_ritu_voice,
+        "Kore": locked_ritu_voice,
+        "Zephyr": locked_ritu_voice,
+        "Puck": locked_ritu_voice,
+        "Charon": locked_ritu_voice,
+        "Fenrir": locked_ritu_voice,
     }
 
-    warm_style, warm_speed = voice_profiles["RituCute15"]
+    warm_style, warm_speed = locked_ritu_voice
     kokoro.create("नमस्ते!", voice=warm_style, speed=warm_speed, lang="hi")
 
     sys.stdout.write(json.dumps({"type": "ready"}) + "\n")
@@ -1046,7 +1049,7 @@ def main():
             voice_id = req.get("voiceId", "RituCute15")
             fmt = req.get("format", "wav")
 
-            style_vec, speed_val = voice_profiles.get(voice_id, voice_profiles["RituCute15"])
+            style_vec, speed_val = voice_profiles.get(voice_id, locked_ritu_voice)
             prepared_text, use_lang = prepare_natural_speech(raw_text)
 
             if not prepared_text:
@@ -1056,11 +1059,8 @@ def main():
                 sys.stdout.flush()
                 continue
 
-            active_style = (
-                v["af_heart"]
-                if (use_lang == "en-us" and voice_id == "RituCute15")
-                else style_vec
-            )
+            # ALWAYS keep exact `hf_alpha` speaker vector even for `en-us` English IPA so the voice identity stays 100% identical!
+            active_style = style_vec
 
             audio, sr = kokoro.create(
                 prepared_text,

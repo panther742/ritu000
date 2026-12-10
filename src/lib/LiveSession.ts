@@ -14,6 +14,12 @@ import {
   toSpokenSummary,
 } from '../brain/RituSovereignBrain';
 import instantVoiceManifestRaw from '../brain/instantVoiceManifest.json';
+import {
+  PERMANENT_RITU_VOICE,
+  ensurePermanentSignatureVoiceSaved,
+  getPermanentVoiceClip,
+  savePermanentVoiceClip,
+} from './PermanentVoiceVault';
 
 const INSTANT_VOICE_MANIFEST = instantVoiceManifestRaw as Record<string, string>;
 import {
@@ -78,7 +84,7 @@ export class LiveSession {
     onTranscriptsChange?: (transcripts: TranscriptEntry[]) => void;
     onMicStatusChange?: (isAvailable: boolean) => void;
   }) {
-    if (options?.voice) this.selectedVoice = options.voice;
+    this.selectedVoice = ensurePermanentSignatureVoiceSaved();
     this.onStateChange = options?.onStateChange;
     this.onConversationChange = options?.onConversationChange;
     this.onLevelsChange = options?.onLevelsChange;
@@ -200,6 +206,12 @@ export class LiveSession {
       ];
       await Promise.all(
         topStaticPhrases.map(async (phrase) => {
+          const cacheKey = `${PERMANENT_RITU_VOICE}:${phrase}`;
+          const savedVaultBuf = await getPermanentVoiceClip(cacheKey);
+          if (savedVaultBuf) {
+            this.clientTtsCache.set(cacheKey, savedVaultBuf);
+            return;
+          }
           const cdnUrl = INSTANT_VOICE_MANIFEST[phrase];
           if (!cdnUrl) return;
           try {
@@ -207,7 +219,8 @@ export class LiveSession {
             if (res.ok) {
               const buf = await res.arrayBuffer();
               if (buf.byteLength > 44) {
-                this.clientTtsCache.set(`RituCute15:${phrase}`, buf);
+                this.clientTtsCache.set(cacheKey, buf);
+                savePermanentVoiceClip(cacheKey, buf);
               }
             }
           } catch {}
@@ -334,12 +347,12 @@ export class LiveSession {
   /**
    * Connect to Ritu's persistent Jarvis/Siri-style Voice Assistant session
    */
-  public async connect(voice?: VoiceName, greetOnConnect: boolean = true): Promise<void> {
+  public async connect(_voice?: VoiceName, greetOnConnect: boolean = true): Promise<void> {
     if (this.state === 'connecting' || this.state === 'listening' || this.state === 'speaking' || this.state === 'user_speaking' || this.state === 'thinking') {
       return;
     }
 
-    if (voice) this.selectedVoice = voice;
+    this.selectedVoice = ensurePermanentSignatureVoiceSaved();
     this.errorMessage = null;
     if (this.onErrorChange) this.onErrorChange(null);
 
@@ -571,16 +584,10 @@ export class LiveSession {
   }
 
   /**
-   * Set voice personality
+   * Permanently locked signature voice (`RituCute15` -> Kokoro-82M `hf_alpha`)
    */
-  public setVoice(voice: VoiceName): void {
-    this.selectedVoice = voice;
-    if (this.state !== 'disconnected' && this.state !== 'error') {
-      this.disconnect();
-      setTimeout(() => {
-        this.connect(voice);
-      }, 300);
-    }
+  public setVoice(_voice: VoiceName): void {
+    this.selectedVoice = ensurePermanentSignatureVoiceSaved();
   }
 
   public getState(): RituState {
@@ -817,10 +824,11 @@ export class LiveSession {
   }
 
   /**
-   * Speaks EVERY response through Ritu's 24kHz Kokoro-82M `hf_alpha` Neural Voice:
+   * Speaks EVERY response through Ritu's PERMANENTLY LOCKED 24kHz Kokoro-82M `hf_alpha` Neural Voice:
    * 1. Browser RAM Cache (0ms)
-   * 2. Static CDN `/voice-clips/*.wav` (~25ms edge CDN fetch — ZERO serverless cold start!)
-   * 3. Dynamic `/api/tts` Kokoro-82M WASM synthesis
+   * 2. Permanent Device IndexedDB Vault (`ritu_permanent_voice_vault_v1`, ~2ms — persists forever across reloads!)
+   * 3. Static CDN `/voice-clips/*.wav` (~25ms edge CDN fetch — exact `hf_alpha` WAV)
+   * 4. Dynamic `/api/tts` Kokoro-82M `hf_alpha` synthesis (with auto-retry so Ritu's voice NEVER drifts!)
    */
   private speakTextResponse(text: string, onEndCallback?: () => void, _unusedAudioUrl?: string): void {
     if (typeof window === 'undefined') {
@@ -833,12 +841,24 @@ export class LiveSession {
     const runNeuralVoice = async () => {
       try {
         const trimmed = text.trim();
-        const voiceName = this.selectedVoice || 'RituCute15';
+        if (!trimmed) {
+          if (onEndCallback) onEndCallback();
+          return;
+        }
+        const voiceName = PERMANENT_RITU_VOICE;
         const cacheKey = `${voiceName}:${trimmed}`;
-        let wavArrayBuffer = this.clientTtsCache.get(cacheKey);
+        let wavArrayBuffer = this.clientTtsCache.get(cacheKey) || null;
+
+        // Fast Path 1.5: Permanent Device IndexedDB Vault (same exact `hf_alpha` WAV saved permanently on device!)
+        if (!wavArrayBuffer) {
+          wavArrayBuffer = await getPermanentVoiceClip(cacheKey);
+          if (wavArrayBuffer) {
+            this.clientTtsCache.set(cacheKey, wavArrayBuffer);
+          }
+        }
 
         // Fast Path 2: Pre-synthesized static CDN clip (exact Kokoro-82M `hf_alpha` WAV, 0ms serverless wait!)
-        if (!wavArrayBuffer && voiceName === 'RituCute15' && INSTANT_VOICE_MANIFEST[trimmed]) {
+        if (!wavArrayBuffer && INSTANT_VOICE_MANIFEST[trimmed]) {
           try {
             const cdnRes = await fetch(INSTANT_VOICE_MANIFEST[trimmed]);
             if (cdnRes.ok) {
@@ -846,36 +866,47 @@ export class LiveSession {
               if (cdnBuf.byteLength > 44) {
                 wavArrayBuffer = cdnBuf;
                 this.clientTtsCache.set(cacheKey, cdnBuf);
+                savePermanentVoiceClip(cacheKey, cdnBuf);
               }
             }
           } catch {}
         }
 
-        // Path 3: Dynamic `/api/tts` Kokoro-82M synthesis
+        // Path 3: Dynamic `/api/tts` Kokoro-82M `hf_alpha` synthesis (with 1 instant retry before any offline fallback!)
         if (!wavArrayBuffer) {
-          const res = await fetch('/api/tts', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              text: trimmed,
-              voice: voiceName,
-            }),
-          });
+          for (let attempt = 0; attempt < 2; attempt++) {
+            try {
+              const res = await fetch('/api/tts', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  text: trimmed,
+                  voice: PERMANENT_RITU_VOICE,
+                }),
+              });
 
-          if (!res.ok) {
-            throw new Error(`TTS HTTP ${res.status}`);
+              if (res.ok) {
+                const fetchedBuf = await res.arrayBuffer();
+                if (fetchedBuf.byteLength > 44) {
+                  wavArrayBuffer = fetchedBuf;
+                  break;
+                }
+              }
+            } catch (fetchErr) {
+              if (attempt === 1) throw fetchErr;
+            }
           }
 
-          wavArrayBuffer = await res.arrayBuffer();
-          if (wavArrayBuffer.byteLength <= 44) {
-            throw new Error('Empty WAV buffer');
+          if (!wavArrayBuffer || wavArrayBuffer.byteLength <= 44) {
+            throw new Error('Neural TTS unavailable after retry');
           }
 
-          if (this.clientTtsCache.size >= 60) {
+          if (this.clientTtsCache.size >= 80) {
             const oldestKey = this.clientTtsCache.keys().next().value;
             if (oldestKey) this.clientTtsCache.delete(oldestKey);
           }
           this.clientTtsCache.set(cacheKey, wavArrayBuffer);
+          savePermanentVoiceClip(cacheKey, wavArrayBuffer);
         }
 
         this.updateState('speaking');
@@ -917,44 +948,24 @@ export class LiveSession {
 
       const utterance = new SpeechSynthesisUtterance(cleanSpeech);
 
-      // Voice persona pitch & rate tuning — RituCute15 = sweet, bright 15-year-old girl voice!
-      if (this.selectedVoice === 'RituCute15') {
-        utterance.pitch = 1.42; // Sweet, bright 15yo girl pitch
-        utterance.rate = 1.12;  // Youthful, lively teen speaking cadence
-      } else if (this.selectedVoice === 'Kore') {
-        utterance.pitch = 1.28;
-        utterance.rate = 1.1;
-      } else if (this.selectedVoice === 'Zephyr') {
-        utterance.pitch = 1.24;
-        utterance.rate = 1.08;
-      } else if (this.selectedVoice === 'Aoede') {
-        utterance.pitch = 1.2;
-        utterance.rate = 1.05;
-      } else {
-        utterance.pitch = 0.95;
-        utterance.rate = 1.02;
-      }
+      // Permanently locked offline female voice tuning (natural Indian Female cadence, never male or chipmunk)
+      utterance.pitch = 1.08;
+      utterance.rate = 1.0;
 
       const voices = window.speechSynthesis.getVoices();
-      const isMalePersona = ['Puck', 'Charon', 'Fenrir'].includes(this.selectedVoice);
 
-      // Rank Indian Hindi/English sweet feminine neural voices highest (Swara, Neerja, Heera, Google हिन्दी, Samantha, Aria, Zira)
+      // Rank Indian Hindi/English feminine voices highest (Swara, Neerja, Heera, Google हिन्दी)
       const scoredVoices = voices.map((v) => {
         const name = v.name.toLowerCase();
         const lang = v.lang.toLowerCase();
         let score = 0;
 
-        if (!isMalePersona) {
-          if (name.includes('swara') || name.includes('neerja') || name.includes('heera')) score += 50;
-          if (name.includes('google हिन्दी') || (name.includes('google') && lang.startsWith('hi'))) score += 45;
-          if (lang === 'hi-in' || lang === 'en-in') score += 30;
-          if (name.includes('aria') || name.includes('jenny') || name.includes('samantha') || name.includes('zira') || name.includes('female')) score += 20;
-          if (name.includes('natural') || name.includes('online')) score += 15;
-          if (name.includes('male') || name.includes('david') || name.includes('ravi') || name.includes('prabhat') || name.includes('madhur')) score -= 60;
-        } else {
-          if (name.includes('prabhat') || name.includes('madhur') || name.includes('ravi') || name.includes('david') || name.includes('male')) score += 40;
-          if (lang === 'hi-in' || lang === 'en-in') score += 20;
-        }
+        if (name.includes('swara') || name.includes('neerja') || name.includes('heera')) score += 50;
+        if (name.includes('google हिन्दी') || (name.includes('google') && lang.startsWith('hi'))) score += 45;
+        if (lang === 'hi-in' || lang === 'en-in') score += 30;
+        if (name.includes('aria') || name.includes('jenny') || name.includes('samantha') || name.includes('zira') || name.includes('female')) score += 20;
+        if (name.includes('natural') || name.includes('online')) score += 15;
+        if (name.includes('male') || name.includes('david') || name.includes('ravi') || name.includes('prabhat') || name.includes('madhur')) score -= 80;
         return { voice: v, score };
       });
 

@@ -177,31 +177,28 @@ export default async function handler(req: IncomingMessage & { body?: any; query
       });
     }
 
-    // 5. Unified 24kHz Sovereign Neural Voice TTS Endpoint (Exact `hf_alpha` Girl Voice!)
+    // 5. Unified 24kHz Sovereign Neural Voice TTS Endpoint (PERMANENTLY LOCKED `hf_alpha` Girl Voice!)
     if (pathname === '/api/tts') {
       let text = '';
-      let voice = 'RituCute15';
 
       if (req.method === 'POST') {
         const body = await readJsonBody(req);
         text = String(body?.text || '').trim();
-        voice = String(body?.voice || 'RituCute15');
       } else {
         text = String(parsedUrl.searchParams.get('text') || '').trim();
-        voice = String(parsedUrl.searchParams.get('voice') || 'RituCute15');
       }
 
       if (!text) {
         return sendJson(res, 400, { error: 'Text is required for TTS' });
       }
 
-      const wavBuf = await rituVoiceEngine.synthesizeWavBuffer(text, voice);
+      const wavBuf = await rituVoiceEngine.synthesizeWavBuffer(text, 'RituCute15');
       res.statusCode = 200;
       res.setHeader('Content-Type', 'audio/wav');
       res.setHeader('Content-Length', String(wavBuf.length));
-      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
       res.setHeader('Access-Control-Allow-Origin', '*');
-      res.setHeader('X-Ritu-Voice-Engine', 'kokoro-82m-hf-alpha');
+      res.setHeader('X-Ritu-Voice-Engine', 'kokoro-82m-hf-alpha-locked');
       return res.end(wavBuf);
     }
 

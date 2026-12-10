@@ -3889,26 +3889,17 @@ var SovereignVoiceEngine = class _SovereignVoiceEngine {
     })();
     await this.wasmInitPromise;
   }
-  getWasmVoiceProfile(voiceId, lang) {
+  /**
+   * PERMANENTLY LOCKED SIGNATURE VOICE (`hf_alpha` @ 0.97x):
+   * Always returns the exact same Indian Female `hf_alpha` speaker embedding across Hindi, Hinglish, AND English
+   * so Ritu's voice NEVER changes or switches to another speaker!
+   */
+  getWasmVoiceProfile(_voiceId, _lang) {
     const hfAlpha = this.speakerEmbeddings.get("hf_alpha");
-    const hfBeta = this.speakerEmbeddings.get("hf_beta") || hfAlpha;
-    const afHeart = this.speakerEmbeddings.get("af_heart") || hfAlpha;
-    const hmOmega = this.speakerEmbeddings.get("hm_omega") || hfAlpha;
-    const amFenrir = this.speakerEmbeddings.get("am_fenrir") || hfAlpha;
-    const map = {
-      RituCute15: { tbl: lang === "en-us" ? afHeart : hfAlpha, speed: 0.97 },
-      Aoede: { tbl: hfBeta, speed: 0.96 },
-      Kore: { tbl: hfAlpha, speed: 1 },
-      Zephyr: { tbl: afHeart, speed: 0.98 },
-      Puck: { tbl: hmOmega, speed: 0.98 },
-      Charon: { tbl: amFenrir, speed: 0.95 },
-      Fenrir: { tbl: amFenrir, speed: 0.98 }
-    };
-    const picked = map[voiceId] || map.RituCute15;
-    return { speakerTable: picked.tbl, speed: picked.speed };
+    return { speakerTable: hfAlpha, speed: 0.97 };
   }
-  async synthesizeChunkInternal(sentence, voiceId, format) {
-    const cacheKey = `${voiceId}:${sentence}`;
+  async synthesizeChunkInternal(sentence, _voiceId, format) {
+    const cacheKey = `RituCute15:${sentence}`;
     const cached = this.audioCache.get(cacheKey);
     if (cached) {
       return format === "pcm" ? cached.pcmBase64 : cached.wavBase64;
@@ -3937,7 +3928,7 @@ var SovereignVoiceEngine = class _SovereignVoiceEngine {
           JSON.stringify({
             id: reqId,
             text: sentence,
-            voiceId: voiceId || "RituCute15",
+            voiceId: "RituCute15",
             format: "wav"
           }) + "\n"
         );
@@ -3966,7 +3957,7 @@ var SovereignVoiceEngine = class _SovereignVoiceEngine {
       return format === "pcm" ? silentWav.subarray(44).toString("base64") : silentWav.toString("base64");
     }
     const inputIds = BigInt64Array.from([0n, ...innerIds.map((id) => BigInt(id)), 0n]);
-    const { speakerTable, speed } = this.getWasmVoiceProfile(voiceId || "RituCute15", lang);
+    const { speakerTable, speed } = this.getWasmVoiceProfile("RituCute15", lang);
     const styleIdx = Math.min(innerIds.length, 509);
     const styleVec = speakerTable.slice(styleIdx * 256, (styleIdx + 1) * 256);
     const out = await this.wasmSession.run({
@@ -4181,25 +4172,22 @@ async function handler(req, res) {
     }
     if (pathname === "/api/tts") {
       let text = "";
-      let voice = "RituCute15";
       if (req.method === "POST") {
         const body = await readJsonBody(req);
         text = String(body?.text || "").trim();
-        voice = String(body?.voice || "RituCute15");
       } else {
         text = String(parsedUrl.searchParams.get("text") || "").trim();
-        voice = String(parsedUrl.searchParams.get("voice") || "RituCute15");
       }
       if (!text) {
         return sendJson(res, 400, { error: "Text is required for TTS" });
       }
-      const wavBuf = await rituVoiceEngine.synthesizeWavBuffer(text, voice);
+      const wavBuf = await rituVoiceEngine.synthesizeWavBuffer(text, "RituCute15");
       res.statusCode = 200;
       res.setHeader("Content-Type", "audio/wav");
       res.setHeader("Content-Length", String(wavBuf.length));
-      res.setHeader("Cache-Control", "no-store");
+      res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
       res.setHeader("Access-Control-Allow-Origin", "*");
-      res.setHeader("X-Ritu-Voice-Engine", "kokoro-82m-hf-alpha");
+      res.setHeader("X-Ritu-Voice-Engine", "kokoro-82m-hf-alpha-locked");
       return res.end(wavBuf);
     }
     if (pathname === "/api/vision/analyze" && req.method === "POST") {

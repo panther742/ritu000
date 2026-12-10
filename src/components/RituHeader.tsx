@@ -75,14 +75,13 @@ export const RituHeader: React.FC<RituHeaderProps> = ({
 
         <button
           onClick={onOpenVoiceModal}
-          className="flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-white/10 bg-white/5 hover:bg-white/10 backdrop-blur-md text-white/80 hover:text-white text-xs font-medium transition-all duration-200 cursor-pointer"
-          title="Change Voice Persona"
+          className="flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/15 backdrop-blur-md text-white/90 text-xs font-medium transition-all duration-200 cursor-pointer"
+          title="Ritu Signature Voice — Permanently Saved & Locked"
         >
           <Volume2 className="w-3.5 h-3.5 text-[#FF4E00]" />
-          <span className="hidden sm:inline text-white/60">Voice:</span>
-          <span className="font-semibold text-white">
-            {currentVoice === 'RituCute15' ? 'Ritu Cute (15yo)' : currentVoice}
-          </span>
+          <span className="hidden sm:inline text-white/70">Voice:</span>
+          <span className="font-semibold text-white">Ritu Signature</span>
+          <span className="text-[10px] font-bold text-emerald-400">✓ Saved</span>
         </button>
 
         <button

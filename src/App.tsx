@@ -2,6 +2,10 @@ import React, { useState, useEffect, useRef } from 'react';
 import { LiveSession } from './lib/LiveSession';
 import { WakeWordEngine } from './lib/WakeWordEngine';
 import {
+  PERMANENT_RITU_VOICE,
+  ensurePermanentSignatureVoiceSaved,
+} from './lib/PermanentVoiceVault';
+import {
   AudioLevels,
   ChatSessionThread,
   ConversationState,
@@ -61,7 +65,7 @@ export default function App() {
   const activeThread = threads.find((t) => t.id === activeThreadId) || threads[0];
   const conversationMessages = activeThread?.messages || [];
 
-  const [voice, setVoice] = useState<VoiceName>('RituCute15');
+  const [voice, setVoice] = useState<VoiceName>(() => ensurePermanentSignatureVoiceSaved());
   const [isMicAvailable, setIsMicAvailable] = useState<boolean>(true);
   const [audioLevels, setAudioLevels] = useState<AudioLevels>({
     input: 0,
@@ -202,10 +206,11 @@ export default function App() {
     }
   };
 
-  const handleSelectVoice = (newVoice: VoiceName) => {
-    setVoice(newVoice);
+  const handleSelectVoice = (_newVoice: VoiceName) => {
+    const lockedVoice = ensurePermanentSignatureVoiceSaved();
+    setVoice(lockedVoice);
     if (liveSessionRef.current) {
-      liveSessionRef.current.setVoice(newVoice);
+      liveSessionRef.current.setVoice(PERMANENT_RITU_VOICE);
     }
   };
 
