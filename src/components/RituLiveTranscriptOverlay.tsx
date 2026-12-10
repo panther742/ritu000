@@ -4,11 +4,13 @@ import { ConversationMessage, ConversationState } from '../types';
 interface RituLiveTranscriptOverlayProps {
   messages: ConversationMessage[];
   conversationState: ConversationState;
+  liveInterimSpeech?: string;
 }
 
 export const RituLiveTranscriptOverlay: React.FC<RituLiveTranscriptOverlayProps> = ({
   messages,
   conversationState,
+  liveInterimSpeech = '',
 }) => {
   const [isVisible, setIsVisible] = useState(false);
 
@@ -38,12 +40,13 @@ export const RituLiveTranscriptOverlay: React.FC<RituLiveTranscriptOverlayProps>
 
   // Manage visibility & auto-fade after speech completes
   useEffect(() => {
-    if (messages.length === 0) {
+    if (messages.length === 0 && !liveInterimSpeech.trim()) {
       setIsVisible(false);
       return;
     }
 
     const isSpeakingNow =
+      Boolean(liveInterimSpeech.trim()) ||
       conversationState === 'RITU_SPEAKING' ||
       conversationState === 'USER_SPEAKING' ||
       conversationState === 'THINKING' ||
@@ -61,14 +64,16 @@ export const RituLiveTranscriptOverlay: React.FC<RituLiveTranscriptOverlayProps>
     }, 6000);
 
     return () => clearTimeout(fadeTimer);
-  }, [messages, conversationState, activeRituMessage?.text, activeRituMessage?.isStreaming]);
+  }, [messages, conversationState, activeRituMessage?.text, activeRituMessage?.isStreaming, liveInterimSpeech]);
 
-  if (!isVisible || recentMessages.length === 0) {
+  if (!isVisible || (recentMessages.length === 0 && !liveInterimSpeech.trim())) {
     return null;
   }
 
   const isRituSpeakingLive =
     conversationState === 'RITU_SPEAKING' || Boolean(activeRituMessage?.isStreaming);
+
+  const displayedUserSpeech = liveInterimSpeech.trim() || activeUserMessage?.text || '';
 
   return (
     <div
@@ -79,12 +84,15 @@ export const RituLiveTranscriptOverlay: React.FC<RituLiveTranscriptOverlayProps>
       }`}
     >
       <div className="flex flex-col items-end gap-1.5 font-sans">
-        {/* Optional User Speech Line (very small subtle temporary line above Ritu's text) */}
-        {activeUserMessage && activeUserMessage.text && (
+        {/* Live User Speech Line (shows words word-by-word AS the user speaks!) */}
+        {displayedUserSpeech && (
           <div>
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/40 backdrop-blur-md border border-white/5 text-[11px] text-white/70 shadow-sm">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/60 backdrop-blur-md border border-white/10 text-[11px] text-white/85 shadow-sm">
+              {liveInterimSpeech.trim() && (
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping shrink-0" />
+              )}
               <span className="text-violet-300 font-semibold text-[10px]">You:</span>
-              <span className="truncate max-w-[240px]">{activeUserMessage.text}</span>
+              <span className="truncate max-w-[240px]">{displayedUserSpeech}</span>
             </div>
           </div>
         )}

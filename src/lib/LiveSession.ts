@@ -54,6 +54,10 @@ export class LiveSession {
   private sttSilenceTimer: any = null;
   private lastDispatchedSttText: string = '';
   private speechRecognition: any = null;
+  private isSttRunning: boolean = false;
+  private sttWatchdogInterval: any = null;
+  private liveInterimCallback?: (interimText: string) => void;
+  private speakEndTimer: any = null;
   private errorMessage: string | null = null;
   private isMicAvailable: boolean = true;
   private httpVoiceSessionActive: boolean = false;
@@ -83,6 +87,7 @@ export class LiveSession {
     onErrorChange?: (msg: string | null) => void;
     onTranscriptsChange?: (transcripts: TranscriptEntry[]) => void;
     onMicStatusChange?: (isAvailable: boolean) => void;
+    onInterimSpeechChange?: (interimText: string) => void;
   }) {
     this.selectedVoice = ensurePermanentSignatureVoiceSaved();
     this.onStateChange = options?.onStateChange;
@@ -94,6 +99,7 @@ export class LiveSession {
     this.onErrorChange = options?.onErrorChange;
     this.onTranscriptsChange = options?.onTranscriptsChange;
     this.onMicStatusChange = options?.onMicStatusChange;
+    this.liveInterimCallback = options?.onInterimSpeechChange;
 
     // Audio Streamer (Input)
     this.streamer = new AudioStreamer({
@@ -115,9 +121,14 @@ export class LiveSession {
       },
       onSpeechEnd: () => {
         if (this.state === 'user_speaking') {
-          this.finalizeSpokenUserTurn();
-          this.updateState('thinking');
-          this.updateConversationState('THINKING');
+          const pending = this.currentPendingUserText.trim();
+          if (pending) {
+            // Instant dispatch the moment mic silence is detected — zero dead-end!
+            this.dispatchRecognizedSpeech(pending);
+          } else {
+            this.updateState('listening');
+            this.updateConversationState('LISTENING');
+          }
         }
       },
       onBargeIn: () => {
@@ -128,6 +139,7 @@ export class LiveSession {
         this.markRituInterrupted();
         this.updateState('user_speaking');
         this.updateConversationState('USER_SPEAKING');
+        this.startUserSTT();
 
         if (this.ws && this.ws.readyState === WebSocket.OPEN) {
           this.ws.send(JSON.stringify({ type: 'interrupt' }));
@@ -232,7 +244,42 @@ export class LiveSession {
   }
 
   /**
-   * Client-side Web Speech recognition to capture user's spoken words for the transcript panel
+   * Deduplicated, ultra-fast speech dispatcher:
+   * Immediately stops Ritu if she is speaking (instant barge-in), clears live interim preview,
+   * and executes `sendTextMessage` in <1ms!
+   */
+  private dispatchRecognizedSpeech(rawText: string): void {
+    const clean = rawText.trim();
+    if (!clean) return;
+
+    if (this.sttSilenceTimer) {
+      clearTimeout(this.sttSilenceTimer);
+      this.sttSilenceTimer = null;
+    }
+    this.currentPendingUserText = '';
+    if (this.liveInterimCallback) this.liveInterimCallback('');
+
+    if (clean.toLowerCase() === this.lastDispatchedSttText.toLowerCase()) {
+      return;
+    }
+    this.lastDispatchedSttText = clean;
+    setTimeout(() => {
+      if (this.lastDispatchedSttText.toLowerCase() === clean.toLowerCase()) {
+        this.lastDispatchedSttText = '';
+      }
+    }, 1500);
+
+    // If Ritu was speaking when user spoke, immediately cut her audio & respond to the new question!
+    if (this.state === 'speaking') {
+      this.stopSpeaking();
+      this.streamer.setSpeakingMode(false);
+    }
+
+    this.sendTextMessage(clean, true);
+  }
+
+  /**
+   * Client-side Web Speech recognition — tuned for ultra-fast Hindi/Hinglish/English listening & 280ms instant response!
    */
   private initUserSpeechRecognition(): void {
     try {
@@ -242,19 +289,20 @@ export class LiveSession {
       this.speechRecognition = new SpeechRecognition();
       this.speechRecognition.continuous = true;
       this.speechRecognition.interimResults = true;
-      // Use en-IN / hi-IN for natural Indian accented English, Hinglish, Hindi, and Gujarati phonetic captures
+      this.speechRecognition.maxAlternatives = 3;
+      // en-IN captures Hindi, Hinglish, English, and Gujarati phonetics accurately
       this.speechRecognition.lang = 'en-IN';
 
-      this.speechRecognition.onresult = (event: any) => {
-        if (this.sttSilenceTimer) {
-          clearTimeout(this.sttSilenceTimer);
-          this.sttSilenceTimer = null;
-        }
+      this.speechRecognition.onstart = () => {
+        this.isSttRunning = true;
+      };
 
+      this.speechRecognition.onresult = (event: any) => {
+        // Echo guard: ignore tiny ambient noise while Ritu herself is actively speaking unless user speaks >= 2 words (barge-in)
         let interimTranscript = '';
         let finalTranscript = '';
         for (let i = event.resultIndex; i < event.results.length; ++i) {
-          const piece = event.results[i][0].transcript;
+          const piece = event.results[i][0]?.transcript || '';
           if (event.results[i].isFinal) {
             finalTranscript += piece;
           } else {
@@ -262,59 +310,88 @@ export class LiveSession {
           }
         }
 
-        if (finalTranscript.trim()) {
-          const spokenText = finalTranscript.trim();
-          this.currentPendingUserText = '';
-          if (spokenText.toLowerCase() !== this.lastDispatchedSttText.toLowerCase()) {
-            this.lastDispatchedSttText = spokenText;
-            setTimeout(() => {
-              this.lastDispatchedSttText = '';
-            }, 1800);
-            this.sendTextMessage(spokenText, true);
+        if (this.state === 'speaking') {
+          const combined = (finalTranscript || interimTranscript).trim();
+          const wordCount = combined.split(/\s+/).filter(Boolean).length;
+          // Allow intentional barge-in ("ruko", "stop", "acha suno", etc.), ignore single-syllable speaker bleed
+          if (wordCount < 2 && !/^(stop|ruko|bas|wait|suno|ritu|hey)$/i.test(combined)) {
+            return;
           }
+          // Intentional barge-in! Stop Ritu immediately so she listens cleanly
+          this.stopSpeaking();
+          this.streamer.setSpeakingMode(false);
+          this.updateState('user_speaking');
+          this.updateConversationState('USER_SPEAKING');
+        }
+
+        if (this.sttSilenceTimer) {
+          clearTimeout(this.sttSilenceTimer);
+          this.sttSilenceTimer = null;
+        }
+
+        if (finalTranscript.trim()) {
+          this.dispatchRecognizedSpeech(finalTranscript.trim());
           return;
         }
 
         if (interimTranscript.trim()) {
           const pending = interimTranscript.trim();
           this.currentPendingUserText = pending;
-          // Fast-trigger STT after 420ms of silence instead of waiting 2.5s for browser `isFinal`!
+          if (this.liveInterimCallback) this.liveInterimCallback(pending);
+          if (this.state === 'listening') {
+            this.updateState('user_speaking');
+            this.updateConversationState('USER_SPEAKING');
+          }
+
+          // Ultra-snappy 280ms silence endpoint — responds IMMEDIATELY when user finishes speaking!
           this.sttSilenceTimer = setTimeout(() => {
             const readyText = this.currentPendingUserText.trim();
-            if (readyText && readyText.toLowerCase() !== this.lastDispatchedSttText.toLowerCase()) {
-              this.currentPendingUserText = '';
-              this.lastDispatchedSttText = readyText;
-              setTimeout(() => {
-                this.lastDispatchedSttText = '';
-              }, 1800);
-              this.sendTextMessage(readyText, true);
+            if (readyText) {
+              this.dispatchRecognizedSpeech(readyText);
             }
-          }, 420);
+          }, 280);
         }
       };
 
       this.speechRecognition.onend = () => {
-        // Keep recognition alive continuously while session is active (Jarvis/Siri hands-free loop)
-        if (
+        this.isSttRunning = false;
+        // If any unspoken interim words remained when browser closed the utterance, dispatch immediately!
+        const leftover = this.currentPendingUserText.trim();
+        if (leftover && this.state !== 'disconnected') {
+          this.dispatchRecognizedSpeech(leftover);
+        }
+
+        // Instant 40ms auto-restart so there is ZERO dead gap in listening!
+        const sessionShouldListen =
           this.httpVoiceSessionActive ||
           (this.ws && this.ws.readyState === WebSocket.OPEN) ||
           this.state === 'listening' ||
-          this.state === 'user_speaking'
-        ) {
+          this.state === 'user_speaking' ||
+          this.state === 'thinking';
+
+        if (sessionShouldListen && this.state !== 'disconnected' && this.state !== 'error') {
           setTimeout(() => {
-            if (this.state === 'listening' || this.state === 'user_speaking') {
-              try {
-                this.speechRecognition.start();
-              } catch (_) {}
+            if (this.state !== 'disconnected' && this.state !== 'error' && this.state !== 'speaking') {
+              this.startUserSTT();
             }
-          }, 150);
+          }, 40);
         }
       };
 
       this.speechRecognition.onerror = (err: any) => {
-        // Ignore aborted errors
-        if (err?.error !== 'no-speech' && err?.error !== 'aborted') {
-          console.warn('[Ritu UserSTT] STT notice:', err?.error);
+        this.isSttRunning = false;
+        if (err?.error === 'not-allowed' || err?.error === 'service-not-allowed') {
+          this.isMicAvailable = false;
+          if (this.onMicStatusChange) this.onMicStatusChange(false);
+          return;
+        }
+        // Recover immediately from 'no-speech', 'network', or 'audio-capture' hiccups
+        if (err?.error !== 'aborted' && this.state !== 'disconnected') {
+          setTimeout(() => {
+            if (this.state !== 'disconnected' && this.state !== 'speaking') {
+              this.startUserSTT();
+            }
+          }, 80);
         }
       };
     } catch (e) {
@@ -322,26 +399,44 @@ export class LiveSession {
     }
   }
 
+  private startSttWatchdog(): void {
+    if (this.sttWatchdogInterval) return;
+    this.sttWatchdogInterval = setInterval(() => {
+      const shouldBeListening =
+        (this.httpVoiceSessionActive || (this.ws && this.ws.readyState === WebSocket.OPEN)) &&
+        (this.state === 'listening' || this.state === 'user_speaking');
+      if (shouldBeListening && !this.isSttRunning && this.isMicAvailable) {
+        this.startUserSTT();
+      }
+    }, 900);
+  }
+
+  private stopSttWatchdog(): void {
+    if (this.sttWatchdogInterval) {
+      clearInterval(this.sttWatchdogInterval);
+      this.sttWatchdogInterval = null;
+    }
+  }
+
   private startUserSTT(): void {
-    if (!this.speechRecognition) return;
+    if (!this.speechRecognition || this.isSttRunning) return;
     try {
       this.speechRecognition.start();
+      this.isSttRunning = true;
     } catch (_) {}
   }
 
   private stopUserSTT(): void {
+    if (this.sttSilenceTimer) {
+      clearTimeout(this.sttSilenceTimer);
+      this.sttSilenceTimer = null;
+    }
+    if (this.liveInterimCallback) this.liveInterimCallback('');
     if (!this.speechRecognition) return;
     try {
       this.speechRecognition.stop();
     } catch (_) {}
-  }
-
-  private finalizeSpokenUserTurn(): void {
-    const text = this.currentPendingUserText.trim();
-    if (text) {
-      this.addUserMessage(text);
-      this.currentPendingUserText = '';
-    }
+    this.isSttRunning = false;
   }
 
   /**
@@ -395,6 +490,7 @@ export class LiveSession {
               this.isMicAvailable = true;
               if (this.onMicStatusChange) this.onMicStatusChange(true);
               this.startUserSTT();
+              this.startSttWatchdog();
             } catch (micErr: any) {
               console.warn('[Ritu LiveSession] Microphone not available, running in Text & Voice Output Mode:', micErr?.message || micErr);
               this.isMicAvailable = false;
@@ -521,6 +617,7 @@ export class LiveSession {
       this.isMicAvailable = true;
       if (this.onMicStatusChange) this.onMicStatusChange(true);
       this.startUserSTT();
+      this.startSttWatchdog();
     } catch (micErr: any) {
       console.warn('[Ritu LiveSession] Mic unavailable in cloud session, text + neural voice output active:', micErr?.message || micErr);
       this.isMicAvailable = false;
@@ -556,6 +653,7 @@ export class LiveSession {
     }
 
     this.httpVoiceSessionActive = false;
+    this.stopSttWatchdog();
     this.stopUserSTT();
     this.streamer.stop();
     this.player.stopAll();
@@ -810,6 +908,10 @@ export class LiveSession {
   }
 
   public stopSpeaking(): void {
+    if (this.speakEndTimer) {
+      clearTimeout(this.speakEndTimer);
+      this.speakEndTimer = null;
+    }
     this.player.stopAll();
     if (this.activeHtmlAudio) {
       try {
@@ -916,10 +1018,11 @@ export class LiveSession {
         const durationMs = await this.player.playWavArrayBuffer(wavArrayBuffer);
         this.player.notifyTurnComplete();
 
-        setTimeout(() => {
+        this.speakEndTimer = setTimeout(() => {
+          this.speakEndTimer = null;
           this.streamer.setSpeakingMode(false);
           if (onEndCallback) onEndCallback();
-        }, Math.max(350, durationMs) + 80);
+        }, Math.max(120, durationMs) + 30);
       } catch (err) {
         console.warn('[Ritu Neural Voice] Falling back to offline WebSpeech:', err);
         this.speakViaWebSpeech(text, onEndCallback);

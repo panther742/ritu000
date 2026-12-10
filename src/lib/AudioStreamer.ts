@@ -29,10 +29,10 @@ export class AudioStreamer {
   private silenceTimer: any = null;
   private consecutiveBargeInFrames = 0;
 
-  // Thresholds tuned for natural speech and noise immunity
-  private readonly SPEECH_START_THRESHOLD = 0.025;
-  private readonly BARGE_IN_THRESHOLD = 0.35;
-  private readonly SILENCE_TIMEOUT_MS = 800; // 800ms natural silence window before ending turn
+  // Thresholds tuned for hyper-responsive natural speech, barge-in interruption, and noise immunity
+  private readonly SPEECH_START_THRESHOLD = 0.018;
+  private readonly BARGE_IN_THRESHOLD = 0.16;
+  private readonly SILENCE_TIMEOUT_MS = 450; // 450ms snappy silence window before ending turn
 
   constructor(options?: AudioStreamerOptions) {
     if (options?.onData) this.onDataCallback = options.onData;

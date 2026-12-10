@@ -77,6 +77,7 @@ export default function App() {
   const [reminders, setReminders] = useState<ReminderItem[]>([]);
   const [, setTranscripts] = useState<TranscriptEntry[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [liveInterimSpeech, setLiveInterimSpeech] = useState<string>('');
 
   const [isVoiceModalOpen, setIsVoiceModalOpen] = useState(false);
   const [isInfoModalOpen, setIsInfoModalOpen] = useState(false);
@@ -156,6 +157,9 @@ export default function App() {
       onMicStatusChange: (isAvailable) => {
         setIsMicAvailable(isAvailable);
       },
+      onInterimSpeechChange: (interim) => {
+        setLiveInterimSpeech(interim);
+      },
     });
 
     session.setConversationHistory(conversationMessages);
@@ -166,12 +170,12 @@ export default function App() {
         if (!liveSessionRef.current) return;
         setErrorMessage(null);
         try {
+          // Stop WakeWordEngine synchronously first so Chrome releases Web Speech mic immediately!
+          wakeWordEngineRef.current?.stop();
           const hasImmediateCmd = Boolean(commandAfterWakeWord && commandAfterWakeWord.trim());
           await liveSessionRef.current.connect(voice, !hasImmediateCmd);
           if (hasImmediateCmd && commandAfterWakeWord) {
-            setTimeout(() => {
-              liveSessionRef.current?.sendTextMessage(commandAfterWakeWord, true);
-            }, 250);
+            liveSessionRef.current?.sendTextMessage(commandAfterWakeWord, true);
           }
         } catch (e) {
           console.warn('[Ritu] Wake-word connect error:', e);
@@ -200,6 +204,8 @@ export default function App() {
 
     if (state === 'disconnected' || state === 'error') {
       setErrorMessage(null);
+      // Synchronously release WakeWordEngine SpeechRecognition BEFORE starting active LiveSession STT!
+      wakeWordEngineRef.current?.stop();
       await liveSessionRef.current.connect(voice);
     } else {
       liveSessionRef.current.disconnect();
@@ -362,6 +368,7 @@ export default function App() {
         <RituLiveTranscriptOverlay
           messages={conversationMessages}
           conversationState={conversationState}
+          liveInterimSpeech={liveInterimSpeech}
         />
       )}
 

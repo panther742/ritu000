@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Send, Sparkles, MicOff } from 'lucide-react';
+import React, { useState, useRef, useEffect } from 'react';
+import { Send, Sparkles, Mic, MicOff } from 'lucide-react';
 
 interface RituTextCommandInputProps {
   onSendCommand: (text: string) => void;
@@ -13,12 +13,113 @@ export const RituTextCommandInput: React.FC<RituTextCommandInputProps> = ({
   isConnected,
 }) => {
   const [inputText, setInputText] = useState('');
+  const [isQuickListening, setIsQuickListening] = useState(false);
+  const quickRecRef = useRef<any>(null);
+  const silenceTimerRef = useRef<any>(null);
+  const pendingSpeechRef = useRef<string>('');
+  const dispatchedRef = useRef<boolean>(false);
 
-  const submitCommand = () => {
-    const trimmed = inputText.trim();
+  useEffect(() => {
+    return () => {
+      if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
+      if (quickRecRef.current) {
+        try {
+          quickRecRef.current.abort();
+        } catch {}
+      }
+    };
+  }, []);
+
+  const submitCommand = (customText?: string) => {
+    const trimmed = (customText ?? inputText).trim();
     if (!trimmed) return;
     onSendCommand(trimmed);
     setInputText('');
+  };
+
+  const toggleQuickVoiceDictation = () => {
+    if (isQuickListening) {
+      if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
+      try {
+        quickRecRef.current?.stop();
+      } catch {}
+      setIsQuickListening(false);
+      const pending = pendingSpeechRef.current.trim();
+      if (pending && !dispatchedRef.current) {
+        dispatchedRef.current = true;
+        submitCommand(pending);
+      }
+      return;
+    }
+
+    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRecognition) return;
+
+    try {
+      const rec = new SpeechRecognition();
+      rec.continuous = false;
+      rec.interimResults = true;
+      rec.lang = 'en-IN';
+      pendingSpeechRef.current = '';
+      dispatchedRef.current = false;
+
+      rec.onstart = () => {
+        setIsQuickListening(true);
+      };
+
+      rec.onresult = (event: any) => {
+        if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
+        let interim = '';
+        let finalStr = '';
+        for (let i = event.resultIndex; i < event.results.length; ++i) {
+          const t = event.results[i][0]?.transcript || '';
+          if (event.results[i].isFinal) finalStr += t;
+          else interim += t;
+        }
+        const combined = (finalStr || interim).trim();
+        if (combined) {
+          pendingSpeechRef.current = combined;
+          setInputText(combined);
+        }
+
+        if (finalStr.trim() && !dispatchedRef.current) {
+          dispatchedRef.current = true;
+          setIsQuickListening(false);
+          submitCommand(finalStr.trim());
+          return;
+        }
+
+        if (interim.trim()) {
+          silenceTimerRef.current = setTimeout(() => {
+            if (!dispatchedRef.current && pendingSpeechRef.current.trim()) {
+              dispatchedRef.current = true;
+              try {
+                rec.stop();
+              } catch {}
+              setIsQuickListening(false);
+              submitCommand(pendingSpeechRef.current.trim());
+            }
+          }, 280);
+        }
+      };
+
+      rec.onend = () => {
+        setIsQuickListening(false);
+        if (!dispatchedRef.current && pendingSpeechRef.current.trim()) {
+          dispatchedRef.current = true;
+          submitCommand(pendingSpeechRef.current.trim());
+        }
+      };
+
+      rec.onerror = () => {
+        setIsQuickListening(false);
+      };
+
+      quickRecRef.current = rec;
+      rec.start();
+    } catch {
+      setIsQuickListening(false);
+    }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -59,9 +160,28 @@ export const RituTextCommandInput: React.FC<RituTextCommandInputProps> = ({
           value={inputText}
           onChange={(e) => setInputText(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="Ask Ritu or type command (e.g. 'Notepad kholo', 'Chrome kholo', 'Downloads folder kholo')..."
+          placeholder={
+            isQuickListening
+              ? 'Sun rahi hoon... bolo turant jawab milega!'
+              : "Bolo ya type karo (e.g. 'Mausam kaisa hai?', 'Notepad kholo')..."
+          }
           className="flex-1 bg-transparent border-none outline-none text-xs sm:text-sm text-white placeholder-white/40 py-1.5 pr-2 font-sans resize-none overflow-hidden max-h-24 leading-relaxed"
         />
+
+        {!isConnected && (
+          <button
+            type="button"
+            onClick={toggleQuickVoiceDictation}
+            className={`p-2 rounded-xl transition-all cursor-pointer shrink-0 ${
+              isQuickListening
+                ? 'bg-emerald-500 text-white shadow-[0_0_12px_rgba(16,185,129,0.5)] animate-pulse'
+                : 'bg-white/10 hover:bg-white/15 text-white/80 hover:text-white'
+            }`}
+            title={isQuickListening ? 'Listening... Tap to send' : 'Tap & Speak for Instant Reply'}
+          >
+            <Mic className="w-3.5 h-3.5" />
+          </button>
+        )}
 
         <button
           id="btn-send-command"

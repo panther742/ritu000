@@ -71,7 +71,7 @@ export class WakeWordEngine {
       this.recognition = new SpeechRecognition();
       this.recognition.continuous = true;
       this.recognition.interimResults = true;
-      this.recognition.lang = 'en-US'; // Also catches Hindi/Hinglish phonetically
+      this.recognition.lang = 'en-IN'; // Accurately captures Indian Hindi, Hinglish, and English wake words
 
       this.recognition.onstart = () => {
         this.isListening = true;
@@ -82,9 +82,9 @@ export class WakeWordEngine {
         this.isListening = false;
         this.onListeningStateChange?.(false);
 
-        // Auto-restart only if wake-word engine is still enabled
+        // Fast 250ms auto-restart if wake-word engine is still enabled
         if (this.isEnabled) {
-          this.scheduleRestart(1500);
+          this.scheduleRestart(250);
         }
       };
 
@@ -173,13 +173,15 @@ export class WakeWordEngine {
       this.restartTimer = null;
     }
 
-    if (this.recognition && this.isListening) {
-      try {
-        this.recognition.stop();
-      } catch (e) {
-        // Ignore stop errors
+      if (this.recognition) {
+        try {
+          this.recognition.abort();
+        } catch (e) {
+          try {
+            this.recognition.stop();
+          } catch (_) {}
+        }
       }
-    }
     this.isListening = false;
     this.onListeningStateChange?.(false);
   }
