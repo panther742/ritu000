@@ -1522,6 +1522,7 @@ export class ToolManager {
         case 'makePhoneCall':
         case 'sendSMS':
         case 'sendWhatsApp':
+        case 'sendInstagram':
         case 'openMapsNavigation':
         case 'openMobileApp':
         case 'vibrateDevice':

@@ -234,10 +234,15 @@ export class MobileBridge {
           };
         }
 
-        // 3. WhatsApp Direct Message / App Open
+        // 3. WhatsApp Direct Message / App Open (with Auto-Clipboard + Recipient Name + Pre-filled Text!)
         case 'sendWhatsApp': {
           const phone = String(args.phoneNumber || '').replace(/[^\d]/g, '');
-          const text = encodeURIComponent(String(args.message || 'Hello!'));
+          const recipientName = String(args.recipientName || '').trim();
+          const msgBody = String(args.message || 'Hello!').trim();
+          const text = encodeURIComponent(msgBody);
+          if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+            navigator.clipboard.writeText(msgBody).catch(() => {});
+          }
           const waUrl = phone
             ? `https://wa.me/${phone}?text=${text}`
             : `https://wa.me/?text=${text}`;
@@ -245,8 +250,28 @@ export class MobileBridge {
           return {
             success: true,
             action,
-            message: `WhatsApp opened${phone ? ` for +${phone}` : ''}`,
-            data: { url: waUrl },
+            message: `WhatsApp message ready${recipientName ? ` for ${recipientName}` : phone ? ` for +${phone}` : ''}`,
+            data: { url: waUrl, recipientName, phone, message: msgBody, copiedToClipboard: true },
+          };
+        }
+
+        // 3b. Instagram Direct Message / Profile DM Open (with Auto-Clipboard + Direct `ig.me/m/<handle>` Deep-Link!)
+        case 'sendInstagram': {
+          const rawHandle = String(args.instagramHandle || '').replace(/^@/, '').trim();
+          const recipientName = String(args.recipientName || rawHandle || '').trim();
+          const msgBody = String(args.message || 'Hey!').trim();
+          if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+            navigator.clipboard.writeText(msgBody).catch(() => {});
+          }
+          const igUrl = rawHandle
+            ? `https://ig.me/m/${encodeURIComponent(rawHandle)}`
+            : 'https://www.instagram.com/direct/inbox/';
+          window.open(igUrl, '_blank');
+          return {
+            success: true,
+            action,
+            message: `Instagram DM opened${recipientName ? ` for ${recipientName}` : ''} (message copied to clipboard)`,
+            data: { url: igUrl, recipientName, instagramHandle: rawHandle, message: msgBody, copiedToClipboard: true },
           };
         }
 

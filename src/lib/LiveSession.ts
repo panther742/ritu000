@@ -797,7 +797,15 @@ export class LiveSession {
 
         // Instant local tool confirmation (0ms instead of extra `/api/command/respond` HTTP round-trip!)
         rituReply = generateSovereignToolConfirmation(toolCall, toolResult);
-        spokenSummary = toSpokenSummary(rituReply);
+        if (toolCall.name === 'sendWhatsApp') {
+          const who = toolCall.args?.recipientName || 'unke';
+          spokenSummary = `${who} ke liye WhatsApp message ache se likh kar ready kar diya hai.`;
+        } else if (toolCall.name === 'sendInstagram') {
+          const who = toolCall.args?.recipientName || 'unke';
+          spokenSummary = `${who} ka Instagram D M khol diya hai aur message likh kar copy kar diya hai, bas paste karke send kar do.`;
+        } else {
+          spokenSummary = toSpokenSummary(rituReply);
+        }
       } else {
         rituReply = data?.reply || 'Haan, samajh gayi!';
         spokenSummary = data?.spokenSummary || toSpokenSummary(rituReply);

@@ -34,6 +34,10 @@ import {
   pickFreshVariant,
 } from './DynamicComposer';
 import { resolveRituSelfIdentity } from './SelfIdentityEngine';
+import {
+  detectSocialMessageIntent,
+  tryExtractSavedContact,
+} from './SocialMessageComposer';
 
 export interface BrainMessageHistoryItem {
   role?: 'user' | 'assistant' | 'model';
@@ -250,6 +254,18 @@ function extractUserFact(text: string): BrainMemoryFact | undefined {
     return fact;
   }
 
+  // 6. Contact Phone / Instagram Handle Save ("Rahul ka number 9876543210 save karlo", "Priya ki insta id @priya_01 save karlo")
+  const contactFact = tryExtractSavedContact(clean);
+  if (contactFact) {
+    const fact = {
+      key: contactFact.key,
+      value: contactFact.value,
+      category: contactFact.category,
+    };
+    globalBrainMemory.set(contactFact.key, fact);
+    return fact;
+  }
+
   return undefined;
 }
 
@@ -260,6 +276,32 @@ export function detectToolIntent(rawText: string): BrainToolCall | null {
   const cleanCmd = rawText.trim();
   const lower = cleanCmd.toLowerCase();
   const id = 'brain_tool_' + Date.now();
+
+  // Rule 0: Smart WhatsApp & Instagram Name + Proper Message Composer!
+  // Handles: "insta me ya whatsup me Rahul ko msg karo ki...", "WhatsApp par Mummy ko bolo...", "Insta me @priya ko birthday wish bhejo"
+  const socialMsg = detectSocialMessageIntent(cleanCmd, globalBrainMemory as any);
+  if (socialMsg) {
+    if (socialMsg.platform === 'instagram') {
+      return {
+        id,
+        name: 'sendInstagram',
+        args: {
+          recipientName: socialMsg.recipientName,
+          instagramHandle: socialMsg.instagramHandle,
+          message: socialMsg.craftedMessage,
+        },
+      };
+    }
+    return {
+      id,
+      name: 'sendWhatsApp',
+      args: {
+        recipientName: socialMsg.recipientName,
+        phoneNumber: socialMsg.phoneNumber,
+        message: socialMsg.craftedMessage,
+      },
+    };
+  }
 
   // Rule 3: Current Events / Live Prices / Scores / News / "abhi kaun hai" -> ALWAYS use `web_search`!
   const isLiveInfoQuery =
@@ -442,7 +484,8 @@ export function detectToolIntent(rawText: string): BrainToolCall | null {
       { rx: /\byoutube\b/i, url: 'https://www.youtube.com', title: 'YouTube' },
       { rx: /\bgoogle\b/i, url: 'https://www.google.com', title: 'Google' },
       { rx: /\blinkedin\b/i, url: 'https://www.linkedin.com', title: 'LinkedIn' },
-      { rx: /\bwhatsapp web\b/i, url: 'https://web.whatsapp.com', title: 'WhatsApp Web' },
+      { rx: /\b(whatsapp web|whatsup web)\b/i, url: 'https://web.whatsapp.com', title: 'WhatsApp Web' },
+      { rx: /\b(instagram|insta)\b/i, url: 'https://www.instagram.com', title: 'Instagram' },
       { rx: /\bwikipedia\b/i, url: 'https://www.wikipedia.org', title: 'Wikipedia' },
     ];
     for (const site of websiteMap) {
@@ -869,6 +912,20 @@ export function runRituSovereignBrain(req: BrainRequest): BrainResponse {
   const learnedMemory = extractUserFact(rawMessage);
   if (learnedMemory) {
     reasoningSteps.push(`Memory Graph updated: [${learnedMemory.key} = ${learnedMemory.value}]`);
+    const savedContact = tryExtractSavedContact(rawMessage);
+    if (savedContact) {
+      const contactReply = `Done! Maine **${savedContact.contactName}** ka contact (**${savedContact.contactTarget}**) save kar liya hai. Ab aap jab bhi bolenge *"${savedContact.contactName} ko WhatsApp/Insta par msg karo"*, main seedha unki chat khol dungi!`;
+      return {
+        reply: contactReply,
+        spokenSummary: `Done! Maine ${savedContact.contactName} ka contact save kar liya hai.`,
+        reasoningSteps,
+        requiresAction: false,
+        learnedMemory,
+        suggestedFollowUps: [`WhatsApp me ${savedContact.contactName} ko msg karo`],
+        detectedIntent: 'contact_saved',
+        confidence: 1,
+      };
+    }
   }
 
   // Step 0.8: Ritu Self-Identity & Personal AI Assistant Engine (Mirrors user language!)
@@ -1378,8 +1435,25 @@ export function generateSovereignToolConfirmation(
       return toolResult?.message || 'Screen check kar liya.';
     case 'makePhoneCall':
       return `**${args.phoneNumber || 'Number'}** dialer mein khol diya.`;
-    case 'sendWhatsApp':
-      return `WhatsApp composer khol diya${args.phoneNumber ? ` (**+${args.phoneNumber}**)` : ''}.`;
+    case 'sendWhatsApp': {
+      const targetWho = args.recipientName
+        ? `**${args.recipientName}**${args.phoneNumber ? ` (+${args.phoneNumber})` : ''}`
+        : args.phoneNumber
+          ? `**+${args.phoneNumber}**`
+          : 'WhatsApp';
+      const tip = !args.phoneNumber && args.recipientName
+        ? `\n*(Chat select karke Send dabayein — message pehle se likh diya hai aur clipboard mein bhi copy hai!)*`
+        : '';
+      return `${targetWho} ke liye WhatsApp par message ready kar diya hai:\n> "${args.message}"${tip}`;
+    }
+    case 'sendInstagram': {
+      const targetInsta = args.recipientName
+        ? `**${args.recipientName}**${args.instagramHandle ? ` (@${args.instagramHandle})` : ''}`
+        : args.instagramHandle
+          ? `**@${args.instagramHandle}**`
+          : 'Instagram';
+      return `${targetInsta} ke liye Instagram DM khol diya hai aur ye message likh kar **copy** kar diya hai (bas Paste karke Send kar do):\n> "${args.message}"`;
+    }
     case 'sendSMS':
       return `SMS screen khol diya.`;
     case 'openMapsNavigation':

@@ -2235,6 +2235,216 @@ Dost samajh lo jo coding, math, reminders, YouTube aur aapke PC/phone ke tasks b
   return null;
 }
 
+// src/brain/SocialMessageComposer.ts
+function capitalizeName(name) {
+  return name.replace(/^@/, "").replace(/[._]+/g, " ").replace(/\d+$/g, "").trim().split(/\s+/).map((w) => w ? w.charAt(0).toUpperCase() + w.slice(1) : "").join(" ");
+}
+function tryExtractSavedContact(text) {
+  const clean = text.trim();
+  const phoneSave = clean.match(
+    /\b([a-zA-Z\u0900-\u097F]{2,22})\s+(?:ka|ki)\s+(?:phone\s+|mobile\s+|whatsapp\s+)?(?:number|no\.?)\s+(\+?\d[\d\s-]{8,14})/i
+  ) || clean.match(
+    /\b(?:save|yaad\s+rakho|add)\s+(?:contact\s+|number\s+)?([a-zA-Z\u0900-\u097F]{2,22})\s+(\+?\d[\d\s-]{8,14})/i
+  );
+  if (phoneSave) {
+    const cName = phoneSave[1].trim();
+    const digits = phoneSave[2].replace(/[^\d]/g, "");
+    const normalizedPhone = digits.length === 10 ? `91${digits}` : digits;
+    return {
+      key: `contact_phone_${cName.toLowerCase()}`,
+      value: normalizedPhone,
+      category: "contact",
+      contactName: capitalizeName(cName),
+      contactTarget: `+${normalizedPhone}`
+    };
+  }
+  const instaSave = clean.match(
+    /\b([a-zA-Z\u0900-\u097F]{2,22})\s+(?:ka|ki)\s+(?:insta|instagram)\s+(?:id|handle|username)\s+@?([a-zA-Z0-9._]{2,30})/i
+  );
+  if (instaSave) {
+    const cName = instaSave[1].trim();
+    const handle = instaSave[2].trim().replace(/^@/, "");
+    return {
+      key: `contact_insta_${cName.toLowerCase()}`,
+      value: handle,
+      category: "contact",
+      contactName: capitalizeName(cName),
+      contactTarget: `@${handle}`
+    };
+  }
+  return null;
+}
+function composeSmartSocialMessage(recipientName, rawBody, fullCommand) {
+  const displayName = recipientName ? capitalizeName(recipientName.replace(/^@/, "")) : "";
+  const nameTag = displayName ? ` ${displayName}` : "";
+  const lowerBody = rawBody.toLowerCase().trim();
+  const lowerFull = fullCommand.toLowerCase();
+  const isPureEnglish = /\b(tell|say|wish|send|message|him|her|that|please|happy|good|sorry|thank)\b/i.test(fullCommand) && !/\b(ko|par|pe|mein|me|bhejo|karo|likho|bolo|kaho|ache|acche|ki|hai|hoon|raha|rahi)\b/i.test(fullCommand);
+  if (/\b(happy birthday|birthday|bday|janamdin)\b/i.test(lowerBody) || /\b(birthday|bday|janamdin)\b/i.test(lowerFull)) {
+    return isPureEnglish ? `Happy Birthday${nameTag}! Wishing you a wonderful year ahead filled with happiness, good health, and great success. Have an amazing day!` : `Happy Birthday${nameTag}! \u{1F389} \u092D\u0917\u0935\u093E\u0928 \u0915\u0930\u0947 \u0924\u0941\u092E\u094D\u0939\u093E\u0930\u093E \u092F\u0947 \u0928\u092F\u093E \u0938\u093E\u0932 \u0922\u0947\u0930 \u0938\u093E\u0930\u0940 \u0916\u0941\u0936\u093F\u092F\u094B\u0902, \u0905\u091A\u094D\u091B\u0940 \u0938\u0947\u0939\u0924 \u0914\u0930 \u0915\u093E\u092E\u092F\u093E\u092C\u0940 \u0938\u0947 \u092D\u0930\u093E \u0939\u094B\u0964 \u092A\u093E\u0930\u094D\u091F\u0940 \u0924\u094B \u092C\u0928\u0924\u0940 \u0939\u0948 \u2014 \u0939\u092E\u0947\u0936\u093E \u0916\u0941\u0936 \u0930\u0939\u094B! \u2728`;
+  }
+  if (/\b(good morning|gm|suprabhat)\b/i.test(lowerBody)) {
+    return isPureEnglish ? `Good Morning${nameTag}! Hope you have a bright, positive, and productive day ahead!` : `Good Morning${nameTag}! \u2600\uFE0F \u0906\u0936\u093E \u0939\u0948 \u0924\u0941\u092E\u094D\u0939\u093E\u0930\u093E \u0906\u091C \u0915\u093E \u0926\u093F\u0928 \u092C\u0939\u0941\u0924 \u0936\u093E\u0928\u0926\u093E\u0930 \u0914\u0930 \u0916\u0941\u0936\u093F\u092F\u094B\u0902 \u0938\u0947 \u092D\u0930\u093E \u0930\u0939\u0947!`;
+  }
+  if (/\b(good night|gn|shubh ratri)\b/i.test(lowerBody)) {
+    return isPureEnglish ? `Good Night${nameTag}! Take good rest and sweet dreams.` : `Good Night${nameTag}! \u{1F319} \u0906\u0930\u093E\u092E \u0938\u0947 \u0938\u094B \u091C\u093E\u0913, \u0915\u0932 \u092C\u093E\u0924 \u0915\u0930\u0924\u0947 \u0939\u0948\u0902\u0964 \u091F\u0947\u0915 \u0915\u0947\u092F\u0930!`;
+  }
+  if (/\b(sorry|maaf|apologize|maafi|galti)\b/i.test(lowerBody)) {
+    return isPureEnglish ? `Hey${nameTag}, I'm really sorry about earlier. Didn't mean to upset you \u2014 let's catch up whenever you're free.` : `Hey${nameTag}, \u092F\u093E\u0930 \u0926\u093F\u0932 \u0938\u0947 Sorry! \u092E\u0947\u0930\u0940 \u0924\u0930\u092B \u0938\u0947 \u0905\u0928\u091C\u093E\u0928\u0947 \u092E\u0947\u0902 \u0917\u0932\u0924\u0940 \u0939\u094B \u0917\u0908 \u2014 \u092A\u094D\u0932\u0940\u091C \u092C\u0941\u0930\u093E \u092E\u0924 \u092E\u093E\u0928\u0928\u093E, \u092B\u094D\u0930\u0940 \u0939\u094B\u0915\u0930 \u092C\u093E\u0924 \u0915\u0930\u0924\u0947 \u0939\u0948\u0902\u0964 \u{1F64F}`;
+  }
+  if (/\b(congrats|congratulations|badhai|shabaash)\b/i.test(lowerBody)) {
+    return isPureEnglish ? `Huge Congratulations${nameTag}! So proud of your achievement \u2014 wishing you many more milestones ahead!` : `\u092C\u0939\u0941\u0924-\u092C\u0939\u0941\u0924 \u092C\u0927\u093E\u0908 \u0939\u094B${nameTag}! \u{1F389} \u092F\u0939 \u0924\u094B \u0915\u092E\u093E\u0932 \u0915\u0940 \u0916\u092C\u0930 \u0939\u0948 \u2014 \u0910\u0938\u0947 \u0939\u0940 \u0906\u0917\u0947 \u092C\u0922\u093C\u0924\u0947 \u0930\u0939\u094B \u0914\u0930 \u0928\u0908 \u090A\u0902\u091A\u093E\u0907\u092F\u093E\u0902 \u091B\u0942\u0924\u0947 \u0930\u0939\u094B! \u2728`;
+  }
+  if (/\b(thank you|thanks|shukriya|dhanyawad)\b/i.test(lowerBody)) {
+    return isPureEnglish ? `Hey${nameTag}, thank you so much for your help! Really appreciate it.` : `Hey${nameTag}, \u0924\u0941\u092E\u094D\u0939\u093E\u0930\u0940 \u092E\u0926\u0926 \u0915\u0947 \u0932\u093F\u090F \u0926\u093F\u0932 \u0938\u0947 \u0936\u0941\u0915\u094D\u0930\u093F\u092F\u093E! \u0938\u091A \u092E\u0947\u0902 \u092C\u0939\u0941\u0924 \u0915\u093E\u092E \u0906\u092F\u093E\u0964 \u{1F64F}`;
+  }
+  if (/\b(diwali|deepawali)\b/i.test(lowerBody)) {
+    return `Happy Diwali${nameTag}! \u{1FA94} \u0906\u092A\u0915\u094B \u0914\u0930 \u0906\u092A\u0915\u0947 \u092A\u0942\u0930\u0947 \u092A\u0930\u093F\u0935\u093E\u0930 \u0915\u094B \u0926\u093F\u0935\u093E\u0932\u0940 \u0915\u0940 \u0922\u0947\u0930 \u0938\u093E\u0930\u0940 \u0936\u0941\u092D\u0915\u093E\u092E\u0928\u093E\u090F\u0902!`;
+  }
+  if (/\b(eid|eid mubarak)\b/i.test(lowerBody)) {
+    return `Eid Mubarak${nameTag}! \u{1F319} \u0926\u0941\u0906 \u0939\u0948 \u0915\u093F \u092F\u0939 \u0908\u0926 \u0906\u092A\u0915\u0947 \u0914\u0930 \u0906\u092A\u0915\u0947 \u092A\u0930\u093F\u0935\u093E\u0930 \u0915\u0947 \u0932\u093F\u090F \u0922\u0947\u0930 \u0938\u093E\u0930\u0940 \u0916\u0941\u0936\u093F\u092F\u093E\u0902 \u0914\u0930 \u092C\u0930\u0915\u0924 \u0932\u0947\u0915\u0930 \u0906\u090F!`;
+  }
+  if (/\b(holi)\b/i.test(lowerBody)) {
+    return `Happy Holi${nameTag}! \u{1F3A8} \u0930\u0902\u0917\u094B\u0902 \u0915\u093E \u092F\u0939 \u0924\u094D\u092F\u094B\u0939\u093E\u0930 \u0906\u092A\u0915\u0940 \u091C\u093C\u093F\u0902\u0926\u0917\u0940 \u092E\u0947\u0902 \u0922\u0947\u0930 \u0938\u093E\u0930\u0940 \u0916\u0941\u0936\u093F\u092F\u093E\u0902 \u0932\u0947\u0915\u0930 \u0906\u090F!`;
+  }
+  if (/\b(get well soon|tabiyat|sick|bimar|take care)\b/i.test(lowerBody) && /\b(wish|haal|kaisa|pooch|puch)\b/i.test(lowerFull)) {
+    return `Hey${nameTag}! \u0938\u0941\u0928\u093E \u0924\u092C\u0940\u092F\u0924 \u0925\u094B\u0921\u093C\u0940 \u0920\u0940\u0915 \u0928\u0939\u0940\u0902 \u0939\u0948 \u2014 \u0905\u092A\u0928\u093E \u0905\u091A\u094D\u091B\u0947 \u0938\u0947 \u0916\u094D\u092F\u093E\u0932 \u0930\u0916\u094B \u0914\u0930 \u092A\u0942\u0930\u093E \u0906\u0930\u093E\u092E \u0915\u0930\u094B\u0964 \u091C\u0932\u094D\u0926\u0940 \u0920\u0940\u0915 \u0939\u094B \u091C\u093E\u0913! \u{1F64F}`;
+  }
+  if (/\b(haal\s*chaal|kaise\s*ho|kaisa\s*hai|kaisi\s*hai|what'?s\s*up|check\s*in)\b/i.test(lowerBody)) {
+    return isPureEnglish ? `Hey${nameTag}! How have you been? Just checking in \u2014 let's catch up soon!` : `Hey${nameTag}! \u0915\u0948\u0938\u0947 \u0939\u094B \u092F\u093E\u0930? \u0915\u093E\u092B\u0940 \u091F\u093E\u0907\u092E \u0939\u094B \u0917\u092F\u093E \u092C\u093E\u0924 \u0915\u093F\u090F \u2014 \u092C\u0924\u093E\u0913 \u0938\u092C \u0915\u0948\u0938\u093E \u091A\u0932 \u0930\u0939\u093E \u0939\u0948? \u{1F60A}`;
+  }
+  if (/\b(call\s*kar|call\s*me|baat\s*karni|free\s*ho\s*ke\s*call)\b/i.test(lowerBody)) {
+    return isPureEnglish ? `Hey${nameTag}, please give me a quick call whenever you're free. Need to talk about something important.` : `Hey${nameTag}! \u091C\u092C \u092D\u0940 \u0925\u094B\u0921\u093C\u0947 \u092B\u094D\u0930\u0940 \u0939\u094B \u0924\u094B \u092E\u0941\u091D\u0947 \u090F\u0915 \u092C\u093E\u0930 \u0915\u0949\u0932 \u0915\u0930\u0928\u093E, \u090F\u0915 \u091C\u093C\u0930\u0942\u0930\u0940 \u092C\u093E\u0924 \u0915\u0930\u0928\u0940 \u0939\u0948\u0964 \u{1F4DE}`;
+  }
+  if (/\b(late\s*ho|der\s*ho|traffic\s*mein|thoda\s*time\s*lagega)\b/i.test(lowerBody) && lowerBody.split(/\s+/).length <= 5) {
+    return `Hey${nameTag}! \u0925\u094B\u0921\u093C\u093E \u091F\u094D\u0930\u0948\u092B\u093F\u0915 \u0939\u0948 \u0924\u094B \u092A\u0939\u0941\u0902\u091A\u0928\u0947 \u092E\u0947\u0902 \u092C\u0938 \u0925\u094B\u0921\u093C\u0940 \u0938\u0940 \u0926\u0947\u0930 \u0939\u094B \u091C\u093E\u090F\u0917\u0940, \u092E\u0948\u0902 \u0930\u093E\u0938\u094D\u0924\u0947 \u092E\u0947\u0902 \u0939\u0940 \u0939\u0942\u0901!`;
+  }
+  const strippedCheck = lowerBody.replace(/\b(ek|acha|accha|sa|ache|acche|se|badhiya|pyara|proper|nice|sweet|good|message|msg|text|dm)\b/gi, "").trim();
+  if (!strippedCheck) {
+    return isPureEnglish ? `Hey${nameTag}! Hope you're doing great. Let me know whenever you're free to catch up!` : `Hey${nameTag}! \u0915\u0948\u0938\u0947 \u0939\u094B? \u0909\u092E\u094D\u092E\u0940\u0926 \u0939\u0948 \u0938\u092C \u092C\u0922\u093C\u093F\u092F\u093E \u091A\u0932 \u0930\u0939\u093E \u0939\u094B\u0917\u093E \u2014 \u092B\u094D\u0930\u0940 \u0939\u094B\u0915\u0930 \u092C\u0924\u093E\u0928\u093E, \u092C\u093E\u0924 \u0915\u0930\u0924\u0947 \u0939\u0948\u0902! \u{1F60A}`;
+  }
+  let polished = rawBody.replace(/^(?:ki|ke|that|to say|ye ki|yeh ki|ache se ki|acche se ki)\s+/i, "").replace(/\s+/g, " ").trim();
+  polished = polished.replace(
+    /\s+(?:bol\s*do|bol\s*dena|bhej\s*do|bhej\s*dena|msg\s*kar\s*do|message\s*kar\s*do|msg\s*karo|message\s*karo|likh\s*do|likh\s*ke\s*bhejo|send\s*kar\s*do|kar\s*dena)$/i,
+    ""
+  ).trim();
+  if (!polished) {
+    return `Hey${nameTag}! \u0915\u0948\u0938\u0947 \u0939\u094B? \u092B\u094D\u0930\u0940 \u0939\u094B\u0915\u0930 \u092C\u093E\u0924 \u0915\u0930\u0924\u0947 \u0939\u0948\u0902! \u{1F60A}`;
+  }
+  polished = polished.charAt(0).toUpperCase() + polished.slice(1);
+  if (!/[.!?।]$/.test(polished)) {
+    polished += "!";
+  }
+  const startsWithGreeting = new RegExp(
+    `^(?:hey|hi|hello|namaste|suno|dear|\u0627\u0631\u06D2|\u0928\u092E\u0938\u094D\u0924\u0947${displayName ? `|${displayName.toLowerCase()}` : ""})\\b`,
+    "i"
+  ).test(polished);
+  if (displayName && !startsWithGreeting) {
+    return `Hey ${displayName}, ${polished.charAt(0).toLowerCase() + polished.slice(1)}`;
+  }
+  return polished;
+}
+function detectSocialMessageIntent(rawText, memoryMap) {
+  const clean = rawText.trim();
+  const lower = clean.toLowerCase();
+  const hasWhatsApp = /\b(whatsapp|whatsup|whtsapp|watsapp|whats\s*app|wa|व्हाट्सएप|व्हाट्सऐप)\b/i.test(lower);
+  const hasInstagram = /\b(instagram|insta|ig|इंस्टाग्राम|इंस्टा)\b/i.test(lower);
+  if (!hasWhatsApp && !hasInstagram) return null;
+  const hasMsgSignals = /\b(msg|message|messages|dm|text|bhejo|bhej|send|bolo|bol|kaho|likho|likh|wish|karo|karde|kar\s*do|kar\s*dena|ko)\b/i.test(
+    lower
+  ) || /(?:मैसेज|संदेश|भेजो|बोलो|लिखो|को)/.test(clean);
+  const isPureOpenOnly = /^(?:ritu\s+|hey\s+ritu\s+|please\s+)?(?:open\s+)?(?:whatsapp(?:\s+web)?|whatsup|instagram|insta)(?:\s+(?:open\s+karo|kholo|khol\s+do|chalu\s+karo|open))?[\s!?.]*$/i.test(
+    clean
+  );
+  if (isPureOpenOnly || !hasMsgSignals) {
+    return null;
+  }
+  const platform = hasInstagram ? "instagram" : "whatsapp";
+  const phoneMatch = clean.match(/(\+?\d[\d\s-]{9,14}\d)/);
+  const rawPhoneDigits = phoneMatch ? phoneMatch[1].replace(/[^\d]/g, "") : "";
+  const handleMatch = clean.match(/@([a-zA-Z0-9._]{2,30})/);
+  let explicitHandle = handleMatch ? handleMatch[1] : "";
+  let working = clean.replace(/^(?:hey\s+ritu|hi\s+ritu|hello\s+ritu|ritu|suno\s+ritu|yaar\s+ritu|please)\s*,?\s*/i, "").replace(
+    /\b(?:whatsapp|whatsup|whtsapp|watsapp|whats\s*app|instagram|insta|ig|व्हाट्सएप|व्हाट्सऐप|इंस्टाग्राम|इंस्टा)\s*(?:pe|par|mein|me|on|in|ke\s+andar|पर|में|पे)?\b/gi,
+    " "
+  ).replace(/\s+/g, " ").trim();
+  if (phoneMatch) {
+    working = working.replace(phoneMatch[0], " ").replace(/\s+/g, " ").trim();
+  }
+  let recipientName = "";
+  let rawMessagePart = "";
+  const koMatch = working.match(
+    /^(?:ek\s+|zara\s+|please\s+|jaake\s+|jake\s+)?(@?[a-zA-Z0-9._\u0900-\u097F]+(?:\s+[a-zA-Z0-9._\u0900-\u097F]+)?)\s+(?:ko|को)\s*(.*)$/i
+  );
+  const midKoMatch = !koMatch ? working.match(
+    /(?:msg|message|dm|bhejo|karo|bolo)\s+(@?[a-zA-Z0-9._\u0900-\u097F]+)\s+(?:ko|को)\s*(.*)$/i
+  ) : null;
+  const toMatch = working.match(
+    /^(?:please\s+)?(?:send|write|drop)?\s*(?:a\s+)?(?:nice\s+|good\s+|proper\s+)?(?:message|msg|dm|text)?\s*(?:to|for)\s+(@?[a-zA-Z0-9._]+(?:\s+[a-zA-Z0-9._]+)?)\s*(?:saying|that|ki|:|-)?\s*(.*)$/i
+  );
+  const stopWords = /* @__PURE__ */ new Set([
+    "ek",
+    "acha",
+    "accha",
+    "ache",
+    "acche",
+    "proper",
+    "msg",
+    "message",
+    "dm",
+    "text",
+    "mujhe",
+    "isko",
+    "usko"
+  ]);
+  if (koMatch && !stopWords.has(koMatch[1].trim().toLowerCase())) {
+    recipientName = koMatch[1].trim();
+    rawMessagePart = koMatch[2] || "";
+  } else if (midKoMatch && !stopWords.has(midKoMatch[1].trim().toLowerCase())) {
+    recipientName = midKoMatch[1].trim();
+    rawMessagePart = midKoMatch[2] || "";
+  } else if (toMatch && !stopWords.has(toMatch[1].trim().toLowerCase())) {
+    recipientName = toMatch[1].trim();
+    rawMessagePart = toMatch[2] || "";
+  } else {
+    rawMessagePart = working;
+  }
+  rawMessagePart = rawMessagePart.replace(
+    /^(?:ek\s+|zara\s+)?(?:acha\s+sa\s+|accha\s+sa\s+|ache\s+se\s+|acche\s+se\s+|badhiya\s+sa\s+|pyara\s+sa\s+|proper\s+|nice\s+)?(?:msg|message|dm|text|मैसेज|संदेश)?\s*(?:likh\s+ke\s+|likh\s+kar\s+|likho\s+aur\s+)?(?:karo|kar\s*do|kar\s*dena|karde|bhejo|bhej\s*do|bhej\s*dena|send\s*karo|send\s*kar\s*do|likho|likh\s*do|bolo|bol\s*do|kaho)?\s*(?:ki|ke|that|:|-)?\s*/i,
+    ""
+  ).trim();
+  if (!explicitHandle && recipientName) {
+    if (recipientName.startsWith("@") || /[._\d]/.test(recipientName)) {
+      explicitHandle = recipientName.replace(/^@/, "");
+    }
+  }
+  let resolvedPhone = rawPhoneDigits ? rawPhoneDigits.length === 10 ? `91${rawPhoneDigits}` : rawPhoneDigits : "";
+  let resolvedHandle = explicitHandle;
+  if (memoryMap && recipientName) {
+    const normKey = recipientName.replace(/^@/, "").toLowerCase().trim();
+    const savedPhone = memoryMap.get(`contact_phone_${normKey}`)?.value;
+    const savedInsta = memoryMap.get(`contact_insta_${normKey}`)?.value;
+    if (!resolvedPhone && savedPhone) resolvedPhone = savedPhone.replace(/[^\d]/g, "");
+    if (!resolvedHandle && savedInsta) resolvedHandle = savedInsta.replace(/^@/, "");
+  }
+  if (platform === "instagram" && !resolvedHandle && recipientName) {
+    const cleanSingle = recipientName.trim();
+    if (/^[a-zA-Z0-9._]{2,30}$/.test(cleanSingle)) {
+      resolvedHandle = cleanSingle.toLowerCase();
+    }
+  }
+  const cleanRecipientDisplay = recipientName.replace(/^@/, "").trim();
+  const craftedMessage = composeSmartSocialMessage(cleanRecipientDisplay, rawMessagePart, clean);
+  return {
+    platform,
+    recipientName: cleanRecipientDisplay ? capitalizeName(cleanRecipientDisplay) : "",
+    phoneNumber: resolvedPhone,
+    instagramHandle: resolvedHandle,
+    craftedMessage,
+    rawIntentTopic: rawMessagePart
+  };
+}
+
 // src/brain/RituSovereignBrain.ts
 var globalBrainMemory = /* @__PURE__ */ new Map();
 function normalizeTokens(text) {
@@ -2375,12 +2585,45 @@ function extractUserFact(text) {
     globalBrainMemory.set("saved_note", fact);
     return fact;
   }
+  const contactFact = tryExtractSavedContact(clean);
+  if (contactFact) {
+    const fact = {
+      key: contactFact.key,
+      value: contactFact.value,
+      category: contactFact.category
+    };
+    globalBrainMemory.set(contactFact.key, fact);
+    return fact;
+  }
   return void 0;
 }
 function detectToolIntent(rawText) {
   const cleanCmd = rawText.trim();
   const lower = cleanCmd.toLowerCase();
   const id = "brain_tool_" + Date.now();
+  const socialMsg = detectSocialMessageIntent(cleanCmd, globalBrainMemory);
+  if (socialMsg) {
+    if (socialMsg.platform === "instagram") {
+      return {
+        id,
+        name: "sendInstagram",
+        args: {
+          recipientName: socialMsg.recipientName,
+          instagramHandle: socialMsg.instagramHandle,
+          message: socialMsg.craftedMessage
+        }
+      };
+    }
+    return {
+      id,
+      name: "sendWhatsApp",
+      args: {
+        recipientName: socialMsg.recipientName,
+        phoneNumber: socialMsg.phoneNumber,
+        message: socialMsg.craftedMessage
+      }
+    };
+  }
   const isLiveInfoQuery = /\b(live score|match score|ipl score|cricket score|aaj ka match|latest news|breaking news|aaj ki news|taaza khabar|share price|stock price|bitcoin price|btc price|gold rate|gold price|petrol price|dollar rate|abhi kaun hai|current pm|current president|current ceo|who is the current|who won|kaun jeeta|today'?s price|today'?s news|release date of)\b/i.test(
     lower
   );
@@ -2510,7 +2753,8 @@ function detectToolIntent(rawText) {
       { rx: /\byoutube\b/i, url: "https://www.youtube.com", title: "YouTube" },
       { rx: /\bgoogle\b/i, url: "https://www.google.com", title: "Google" },
       { rx: /\blinkedin\b/i, url: "https://www.linkedin.com", title: "LinkedIn" },
-      { rx: /\bwhatsapp web\b/i, url: "https://web.whatsapp.com", title: "WhatsApp Web" },
+      { rx: /\b(whatsapp web|whatsup web)\b/i, url: "https://web.whatsapp.com", title: "WhatsApp Web" },
+      { rx: /\b(instagram|insta)\b/i, url: "https://www.instagram.com", title: "Instagram" },
       { rx: /\bwikipedia\b/i, url: "https://www.wikipedia.org", title: "Wikipedia" }
     ];
     for (const site of websiteMap) {
@@ -2955,6 +3199,20 @@ Ab aap jab bhi mujhse **${taughtRes.skill.trigger}** bolenge/puchengi, main tura
   const learnedMemory = extractUserFact(rawMessage);
   if (learnedMemory) {
     reasoningSteps.push(`Memory Graph updated: [${learnedMemory.key} = ${learnedMemory.value}]`);
+    const savedContact = tryExtractSavedContact(rawMessage);
+    if (savedContact) {
+      const contactReply = `Done! Maine **${savedContact.contactName}** ka contact (**${savedContact.contactTarget}**) save kar liya hai. Ab aap jab bhi bolenge *"${savedContact.contactName} ko WhatsApp/Insta par msg karo"*, main seedha unki chat khol dungi!`;
+      return {
+        reply: contactReply,
+        spokenSummary: `Done! Maine ${savedContact.contactName} ka contact save kar liya hai.`,
+        reasoningSteps,
+        requiresAction: false,
+        learnedMemory,
+        suggestedFollowUps: [`WhatsApp me ${savedContact.contactName} ko msg karo`],
+        detectedIntent: "contact_saved",
+        confidence: 1
+      };
+    }
   }
   const selfIdentity = resolveRituSelfIdentity(rawMessage, userName, langStyle);
   if (selfIdentity && selfIdentity.handled) {
@@ -3353,8 +3611,18 @@ function generateSovereignToolConfirmation(toolCall, toolResult) {
       return toolResult?.message || "Screen check kar liya.";
     case "makePhoneCall":
       return `**${args.phoneNumber || "Number"}** dialer mein khol diya.`;
-    case "sendWhatsApp":
-      return `WhatsApp composer khol diya${args.phoneNumber ? ` (**+${args.phoneNumber}**)` : ""}.`;
+    case "sendWhatsApp": {
+      const targetWho = args.recipientName ? `**${args.recipientName}**${args.phoneNumber ? ` (+${args.phoneNumber})` : ""}` : args.phoneNumber ? `**+${args.phoneNumber}**` : "WhatsApp";
+      const tip = !args.phoneNumber && args.recipientName ? `
+*(Chat select karke Send dabayein \u2014 message pehle se likh diya hai aur clipboard mein bhi copy hai!)*` : "";
+      return `${targetWho} ke liye WhatsApp par message ready kar diya hai:
+> "${args.message}"${tip}`;
+    }
+    case "sendInstagram": {
+      const targetInsta = args.recipientName ? `**${args.recipientName}**${args.instagramHandle ? ` (@${args.instagramHandle})` : ""}` : args.instagramHandle ? `**@${args.instagramHandle}**` : "Instagram";
+      return `${targetInsta} ke liye Instagram DM khol diya hai aur ye message likh kar **copy** kar diya hai (bas Paste karke Send kar do):
+> "${args.message}"`;
+    }
     case "sendSMS":
       return `SMS screen khol diya.`;
     case "openMapsNavigation":
